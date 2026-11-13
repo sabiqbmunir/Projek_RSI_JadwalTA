@@ -9,7 +9,7 @@ import {
   LogOut,
 } from "lucide-react";
 
-export default function MahasiswaSidebar({ activeMenu = "profil", onSelect, onLogout }) {
+export default function MahasiswaSidebar({ onLogout }) {
   return (
     <aside className="sticky top-0 flex h-screen w-[280px] shrink-0 flex-col border-r border-slate-100 bg-white px-5 pb-6 pt-7 shadow-xs">
       {/* Brand Logo */}
@@ -22,67 +22,57 @@ export default function MahasiswaSidebar({ activeMenu = "profil", onSelect, onLo
         </span>
       </div>
 
-      {/* Navigation Menu (Tampilan tajam, bersih, tanpa blur, tanpa lock) */}
+      {/* Navigation Menu */}
       <nav className="flex flex-1 flex-col gap-1 overflow-y-auto pr-1">
-        {/* 1. Profil (Menu Aktif Utama) */}
+        {/* 1. Profil (Satu-satunya menu aktif) */}
         <button
           type="button"
-          onClick={() => onSelect && onSelect("profil")}
-          className="flex w-full items-center gap-4 rounded-xl px-4 py-2.5 text-left text-[15px] font-semibold transition-colors bg-[#45cbf2] text-white shadow-sm"
+          className="flex w-full items-center gap-4 rounded-xl px-4 py-2.5 text-left text-[15px] font-semibold transition-colors bg-[#45cbf2] text-white shadow-sm cursor-default"
         >
           <User size={19} strokeWidth={1.8} className="text-white" />
-          <span>Profil</span>
+          <span>Profil Mahasiswa</span>
         </button>
 
-        {/* 2. Upload Berkas */}
-        <button
-          type="button"
-          onClick={() => onSelect && onSelect("profil")}
-          className="flex w-full items-center gap-4 rounded-xl px-4 py-2.5 text-left text-[15px] font-medium text-slate-600 transition-colors hover:bg-slate-50"
+        {/* Menu lain di sidebar dinonaktifkan (tidak bisa menampilkan dashboard lain) */}
+        <div
+          title="Fitur ini dinonaktifkan sesuai spesifikasi"
+          className="flex w-full items-center gap-4 rounded-xl px-4 py-2.5 text-left text-[15px] font-medium text-slate-300 cursor-not-allowed select-none"
         >
-          <Upload size={19} strokeWidth={1.8} className="text-slate-500" />
+          <Upload size={19} strokeWidth={1.8} className="text-slate-300" />
           <span>Upload Berkas</span>
-        </button>
+        </div>
 
-        {/* 3. Jadwal TA */}
-        <button
-          type="button"
-          onClick={() => onSelect && onSelect("profil")}
-          className="flex w-full items-center gap-4 rounded-xl px-4 py-2.5 text-left text-[15px] font-medium text-slate-600 transition-colors hover:bg-slate-50"
+        <div
+          title="Fitur ini dinonaktifkan sesuai spesifikasi"
+          className="flex w-full items-center gap-4 rounded-xl px-4 py-2.5 text-left text-[15px] font-medium text-slate-300 cursor-not-allowed select-none"
         >
-          <CalendarDays size={19} strokeWidth={1.8} className="text-slate-500" />
+          <CalendarDays size={19} strokeWidth={1.8} className="text-slate-300" />
           <span>Jadwal TA</span>
-        </button>
+        </div>
 
-        {/* 4. Rekognisi */}
-        <button
-          type="button"
-          onClick={() => onSelect && onSelect("profil")}
-          className="flex w-full items-center gap-4 rounded-xl px-4 py-2.5 text-left text-[15px] font-medium text-slate-600 transition-colors hover:bg-slate-50"
+        <div
+          title="Fitur ini dinonaktifkan sesuai spesifikasi"
+          className="flex w-full items-center gap-4 rounded-xl px-4 py-2.5 text-left text-[15px] font-medium text-slate-300 cursor-not-allowed select-none"
         >
-          <Clock size={19} strokeWidth={1.8} className="text-slate-500" />
+          <Clock size={19} strokeWidth={1.8} className="text-slate-300" />
           <span>Rekognisi</span>
-        </button>
+        </div>
 
-        {/* 5. Dosen Pembimbing */}
-        <button
-          type="button"
-          onClick={() => onSelect && onSelect("profil")}
-          className="flex w-full items-center gap-4 rounded-xl px-4 py-2.5 text-left text-[15px] font-medium text-slate-600 transition-colors hover:bg-slate-50"
+        <div
+          title="Fitur ini dinonaktifkan sesuai spesifikasi"
+          className="flex w-full items-center gap-4 rounded-xl px-4 py-2.5 text-left text-[15px] font-medium text-slate-300 cursor-not-allowed select-none"
         >
-          <Paperclip size={19} strokeWidth={1.8} className="text-slate-500" />
+          <Paperclip size={19} strokeWidth={1.8} className="text-slate-300" />
           <span>Dosen Pembimbing</span>
-        </button>
+        </div>
 
-        {/* 6. Pesan */}
-        <button
-          type="button"
-          onClick={() => onSelect && onSelect("profil")}
-          className="flex w-full items-center gap-4 rounded-xl px-4 py-2.5 text-left text-[15px] font-medium text-slate-600 transition-colors hover:bg-slate-50"
+        <div
+          title="Fitur ini dinonaktifkan sesuai spesifikasi"
+          className="flex w-full items-center gap-4 rounded-xl px-4 py-2.5 text-left text-[15px] font-medium text-slate-300 cursor-not-allowed select-none"
         >
-          <Mail size={19} strokeWidth={1.8} className="text-slate-500" />
+          <Mail size={19} strokeWidth={1.8} className="text-slate-300" />
           <span>Pesan</span>
-        </button>
+        </div>
       </nav>
 
       {/* Logout Button */}
@@ -93,7 +83,7 @@ export default function MahasiswaSidebar({ activeMenu = "profil", onSelect, onLo
           className="flex w-full items-center gap-4 rounded-xl px-4 py-2.5 text-left text-[15px] font-medium text-slate-600 transition-colors hover:bg-red-50 hover:text-red-600"
         >
           <LogOut size={19} strokeWidth={1.8} className="text-slate-400 group-hover:text-red-600" />
-          <span>Logout</span>
+          <span>Keluar Akun</span>
         </button>
       </div>
     </aside>

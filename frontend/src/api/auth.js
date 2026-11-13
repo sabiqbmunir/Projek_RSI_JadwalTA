@@ -122,23 +122,5 @@ export const authApi = {
         } finally {
             tokenStorage.clear();
         }
-    },
-
-    async getAuditLogs(page = 1, per_page = 15) {
-        return await apiFetch(`/admin/audit-logs?page=${page}&per_page=${per_page}`, {
-            method: 'GET'
-        });
-    },
-
-    async getDosenList(page = 1, per_page = 15) {
-        return await apiFetch(`/dosen?page=${page}&per_page=${per_page}`, {
-            method: 'GET'
-        });
-    },
-
-    async getMahasiswaList(page = 1, per_page = 15) {
-        return await apiFetch(`/mahasiswa?page=${page}&per_page=${per_page}`, {
-            method: 'GET'
-        });
     }
 };

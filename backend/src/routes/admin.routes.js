@@ -1,9 +1,10 @@
 const express = require('express');
 const router = express.Router();
+const authController = require('../controllers/auth.controller');
 const { authenticateJWT } = require('../middlewares/auth.middleware');
-const { restrictFeatureAccess } = require('../middlewares/rbac.middleware');
+const { requireRole } = require('../middlewares/rbac.middleware');
 
-// Seluruh endpoint admin dibatasi oleh kebijakan RBAC
-router.use(authenticateJWT, restrictFeatureAccess);
+// Endpoint Khusus SuperAdmin
+router.get('/audit-logs', authenticateJWT, requireRole('SuperAdmin'), authController.getAuditLogs);
 
 module.exports = router;

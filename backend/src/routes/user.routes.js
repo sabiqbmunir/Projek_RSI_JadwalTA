@@ -1,10 +1,13 @@
 const express = require('express');
 const router = express.Router();
+const userController = require('../controllers/user.controller');
 const { authenticateJWT } = require('../middlewares/auth.middleware');
-const { restrictFeatureAccess } = require('../middlewares/rbac.middleware');
+const { requireRole } = require('../middlewares/rbac.middleware');
 
-// Endpoint /dosen dan /mahasiswa dibatasi oleh kebijakan RBAC
-router.get('/dosen', authenticateJWT, restrictFeatureAccess);
-router.get('/mahasiswa', authenticateJWT, restrictFeatureAccess);
+// GET /api/v1/dosen (Daftar Dosen)
+router.get('/dosen', authenticateJWT, userController.getDosenList);
+
+// GET /api/v1/mahasiswa (Daftar Mahasiswa - SuperAdmin & Admin)
+router.get('/mahasiswa', authenticateJWT, requireRole(['SuperAdmin', 'Admin']), userController.getMahasiswaList);
 
 module.exports = router;

@@ -1,27 +1,71 @@
+import { useState } from "react";
 import MahasiswaSidebar from "./MahasiswaSidebar.jsx";
 import MahasiswaTopbar from "./MahasiswaTopbar.jsx";
 import MahasiswaProfil from "./MahasiswaProfil.jsx";
+import MahasiswaUploadBerkas from "./MahasiswaUploadBerkas.jsx";
+import MahasiswaJadwalTA from "./MahasiswaJadwalTA.jsx";
+import MahasiswaRekognisi from "./MahasiswaRekognisi.jsx";
+import MahasiswaDosenPembimbing from "./MahasiswaDosenPembimbing.jsx";
+import MahasiswaPesan from "./MahasiswaPesan.jsx";
 
 export default function MahasiswaDashboard({
   currentUser,
   handleLogout,
+  dosenList,
+  persetujuanCount,
+  setPersetujuanCount,
   actionNotice,
+  notify,
+  pesanList,
 }) {
+  const [activeMenu, setActiveMenu] = useState("profil");
+
+  const renderContent = () => {
+    switch (activeMenu) {
+      case "profil":
+        return <MahasiswaProfil currentUser={currentUser} />;
+      case "upload_sempro":
+        return <MahasiswaUploadBerkas type="sempro" onNotify={notify} />;
+      case "upload_semhas":
+        return <MahasiswaUploadBerkas type="semhas" onNotify={notify} />;
+      case "upload_sidang":
+        return <MahasiswaUploadBerkas type="sidang" onNotify={notify} />;
+      case "jadwal_ta":
+        return <MahasiswaJadwalTA />;
+      case "rekognisi_semhas":
+        return <MahasiswaRekognisi type="semhas" onNotify={notify} />;
+      case "rekognisi_sidang":
+        return <MahasiswaRekognisi type="sidang" onNotify={notify} />;
+      case "dosen_pembimbing":
+        return (
+          <MahasiswaDosenPembimbing
+            dosenList={dosenList}
+            persetujuanCount={persetujuanCount}
+            setPersetujuanCount={setPersetujuanCount}
+            onNotify={notify}
+          />
+        );
+      case "pesan":
+        return <MahasiswaPesan pesanList={pesanList} />;
+      default:
+        return <MahasiswaProfil currentUser={currentUser} />;
+    }
+  };
+
   return (
     <div className="flex min-h-screen bg-[#eff3f8] font-sans text-slate-800">
-      {/* Sidebar Mahasiswa (Tampilan normal, bersih, tanpa blur & lock) */}
+      {/* Sidebar Mahasiswa */}
       <MahasiswaSidebar
-        activeMenu="profil"
+        activeMenu={activeMenu}
+        onSelect={setActiveMenu}
         onLogout={handleLogout}
       />
 
-      {/* Main Content Area (Hanya Menampilkan Dashboard Profil Mahasiswa) */}
+      {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
         <main className="min-w-0 flex-1 p-8 pt-6">
           <MahasiswaTopbar currentUser={currentUser} actionNotice={actionNotice} />
-          <div className="mt-7">
-            <MahasiswaProfil currentUser={currentUser} />
-          </div>
+          <div className="mt-7">{renderContent()}</div>
         </main>
       </div>
     </div>

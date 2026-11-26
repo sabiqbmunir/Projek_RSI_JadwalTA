@@ -1,6 +1,31 @@
 const { getPool, getSql } = require('../config/database');
 
 class AuthRepository {
+    constructor() {
+        this._resetTableReady = false;
+    }
+
+    async ensurePasswordResetTable() {
+        if (this._resetTableReady) return;
+        const pool = await getPool();
+        await pool.request().query(`
+            IF OBJECT_ID('Password_Reset_Tokens', 'U') IS NULL
+            BEGIN
+                CREATE TABLE Password_Reset_Tokens (
+                    id            INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                    email         NVARCHAR(100)     NOT NULL,
+                    token         NVARCHAR(128)     NOT NULL UNIQUE,
+                    confirmed     BIT               NOT NULL DEFAULT 0,
+                    used          BIT               NOT NULL DEFAULT 0,
+                    expires_at    DATETIME2         NOT NULL,
+                    confirmed_at  DATETIME2         NULL,
+                    used_at       DATETIME2         NULL,
+                    created_at    DATETIME2         NOT NULL DEFAULT SYSUTCDATETIME()
+                );
+            END
+        `);
+        this._resetTableReady = true;
+    }
     /**
      * Mencari pengguna di 3 tabel (Mahasiswa, Dosen, Admin_Dosen_TA) berdasarkan email
      * Seluruh query menggunakan parameterized query (mencegah SQL Injection)
@@ -309,6 +334,180 @@ class AuthRepository {
                 }
             }
         };
+    }
+
+    /**
+     * Buat token konfirmasi reset password baru (berlaku 15 menit)
+     */
+    async createPasswordResetToken({ email, token, expiresMinutes = 15 }) {
+        await this.ensurePasswordResetTable();
+        const pool = await getPool();
+        const sql = getSql();
+        const expiresAt = new Date(Date.now() + expiresMinutes * 60 * 1000);
+
+        const invReq = pool.request();
+        invReq.input('email', sql.NVarChar(100), email);
+        await invReq.query(`
+            UPDATE Password_Reset_Tokens
+            SET used = 1
+            WHERE email = @email AND used = 0
+        `);
+
+        const insReq = pool.request();
+        insReq.input('email', sql.NVarChar(100), email);
+        insReq.input('token', sql.NVarChar(128), token);
+        insReq.input('expires_at', sql.DateTime2, expiresAt);
+        await insReq.query(`
+            INSERT INTO Password_Reset_Tokens (email, token, confirmed, used, expires_at)
+            VALUES (@email, @token, 0, 0, @expires_at)
+        `);
+
+        return { email, token, expiresAt };
+    }
+
+    /**
+     * Konfirmasi token reset password dari klik link email:
+     * menghapus password lama (set '') di tabel akun terkait dan menandai token confirmed = 1
+     */
+    async confirmAndEraseOldPassword(token) {
+        await this.ensurePasswordResetTable();
+        const pool = await getPool();
+        const sql = getSql();
+        const transaction = new sql.Transaction(pool);
+
+        let txStarted = false;
+        try {
+            await transaction.begin();
+            txStarted = true;
+
+            const checkReq = new sql.Request(transaction);
+            checkReq.input('token', sql.NVarChar(128), token);
+            const checkRes = await checkReq.query(`
+                SELECT id, email, confirmed, used, expires_at
+                FROM Password_Reset_Tokens WITH (UPDLOCK, HOLDLOCK)
+                WHERE token = @token
+                  AND used = 0
+                  AND expires_at > SYSUTCDATETIME()
+            `);
+
+            if (checkRes.recordset.length === 0) {
+                await transaction.rollback();
+                txStarted = false;
+                return { outcome: 'INVALID_OR_EXPIRED' };
+            }
+
+            const record = checkRes.recordset[0];
+
+            if (!record.confirmed) {
+                const wipeReq = new sql.Request(transaction);
+                wipeReq.input('email', sql.NVarChar(100), record.email);
+                await wipeReq.query(`
+                    UPDATE Mahasiswa SET password = '' WHERE email = @email;
+                    UPDATE Dosen SET password = '' WHERE email = @email;
+                    UPDATE Admin_Dosen_TA SET password = '' WHERE email = @email;
+                `);
+
+                const markReq = new sql.Request(transaction);
+                markReq.input('id', sql.Int, record.id);
+                await markReq.query(`
+                    UPDATE Password_Reset_Tokens
+                    SET confirmed = 1, confirmed_at = SYSUTCDATETIME()
+                    WHERE id = @id
+                `);
+            }
+
+            await transaction.commit();
+            txStarted = false;
+            return { outcome: 'SUCCESS', email: record.email };
+        } catch (err) {
+            if (txStarted) {
+                await transaction.rollback().catch(() => {});
+            }
+            throw err;
+        }
+    }
+
+    /**
+     * Cek apakah token sudah dikonfirmasi, belum dipakai, dan belum kedaluwarsa
+     */
+    async verifyConfirmedResetToken(token) {
+        await this.ensurePasswordResetTable();
+        const pool = await getPool();
+        const sql = getSql();
+
+        const req = pool.request();
+        req.input('token', sql.NVarChar(128), token);
+        const res = await req.query(`
+            SELECT email, confirmed, used, expires_at
+            FROM Password_Reset_Tokens
+            WHERE token = @token
+              AND confirmed = 1
+              AND used = 0
+              AND expires_at > SYSUTCDATETIME()
+        `);
+
+        return res.recordset[0] || null;
+    }
+
+    /**
+     * Simpan password baru (sudah di-hash bcrypt) dan tandai token terpakai
+     */
+    async completePasswordReset({ token, passwordHash }) {
+        await this.ensurePasswordResetTable();
+        const pool = await getPool();
+        const sql = getSql();
+        const transaction = new sql.Transaction(pool);
+
+        let txStarted = false;
+        try {
+            await transaction.begin();
+            txStarted = true;
+
+            const checkReq = new sql.Request(transaction);
+            checkReq.input('token', sql.NVarChar(128), token);
+            const checkRes = await checkReq.query(`
+                SELECT id, email
+                FROM Password_Reset_Tokens WITH (UPDLOCK, HOLDLOCK)
+                WHERE token = @token
+                  AND confirmed = 1
+                  AND used = 0
+                  AND expires_at > SYSUTCDATETIME()
+            `);
+
+            if (checkRes.recordset.length === 0) {
+                await transaction.rollback();
+                txStarted = false;
+                return { outcome: 'INVALID_OR_EXPIRED' };
+            }
+
+            const record = checkRes.recordset[0];
+
+            const updReq = new sql.Request(transaction);
+            updReq.input('email', sql.NVarChar(100), record.email);
+            updReq.input('password', sql.NVarChar(255), passwordHash);
+            await updReq.query(`
+                UPDATE Mahasiswa SET password = @password WHERE email = @email;
+                UPDATE Dosen SET password = @password WHERE email = @email;
+                UPDATE Admin_Dosen_TA SET password = @password WHERE email = @email;
+            `);
+
+            const doneReq = new sql.Request(transaction);
+            doneReq.input('id', sql.Int, record.id);
+            await doneReq.query(`
+                UPDATE Password_Reset_Tokens
+                SET used = 1, used_at = SYSUTCDATETIME()
+                WHERE id = @id
+            `);
+
+            await transaction.commit();
+            txStarted = false;
+            return { outcome: 'SUCCESS', email: record.email };
+        } catch (err) {
+            if (txStarted) {
+                await transaction.rollback().catch(() => {});
+            }
+            throw err;
+        }
     }
 }
 

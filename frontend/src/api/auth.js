@@ -211,5 +211,25 @@ export const authApi = {
         return await apiFetch(`/pesan/${encodeURIComponent(idPesan)}/baca`, {
             method: 'PATCH'
         });
+    },
+
+    async forgotPassword(email) {
+        return await apiFetch('/auth/forgot-password', {
+            method: 'POST',
+            body: JSON.stringify({ email: email.trim() })
+        });
+    },
+
+    async verifyResetToken(token) {
+        return await apiFetch(`/auth/reset-password/verify?token=${encodeURIComponent(token)}`, {
+            method: 'GET'
+        });
+    },
+
+    async completeResetPassword({ token, password }) {
+        return await apiFetch('/auth/reset-password/complete', {
+            method: 'POST',
+            body: JSON.stringify({ token, password })
+        });
     }
 };

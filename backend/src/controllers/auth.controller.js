@@ -99,6 +99,83 @@ class AuthController {
             next(err);
         }
     }
+
+    /**
+     * POST /api/v1/auth/forgot-password
+     */
+    async forgotPassword(req, res, next) {
+        try {
+            const clientIp = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+            const backendBaseUrl = (process.env.BACKEND_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+            const result = await authService.requestPasswordReset({
+                email: req.body.email,
+                backendBaseUrl,
+                ip: clientIp
+            });
+            return successResponse(res, result.data, result.message, 200);
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    /**
+     * GET /api/v1/auth/reset-password/confirm?token=...
+     * Diklik user dari pesan konfirmasi email -> hapus password lama -> redirect ke dashboard Lupa Password
+     */
+    async confirmPasswordReset(req, res, next) {
+        try {
+            const clientIp = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+            const clientUrl = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
+            const token = String(req.query.token || '').trim();
+
+            const result = await authService.confirmPasswordReset({ token, ip: clientIp });
+            if (result.outcome !== 'SUCCESS') {
+                return res.redirect(
+                    `${clientUrl}/lupa-password?error=${encodeURIComponent('Tautan konfirmasi tidak valid atau sudah kedaluwarsa.')}`
+                );
+            }
+
+            return res.redirect(
+                `${clientUrl}/lupa-password?token=${encodeURIComponent(token)}&confirmed=1&email=${encodeURIComponent(result.email)}`
+            );
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    /**
+     * GET /api/v1/auth/reset-password/verify?token=...
+     */
+    async verifyResetToken(req, res, next) {
+        try {
+            const data = await authService.verifyResetToken(req.query.token);
+            return successResponse(res, data, 'Token konfirmasi valid', 200);
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    /**
+     * POST /api/v1/auth/reset-password/complete
+     */
+    async completePasswordReset(req, res, next) {
+        try {
+            const clientIp = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+            const data = await authService.completePasswordReset({
+                token: req.body.token,
+                password: req.body.password,
+                ip: clientIp
+            });
+            return successResponse(
+                res,
+                data,
+                'Kata sandi baru berhasil disimpan. Mengalihkan ke halaman login...',
+                200
+            );
+        } catch (err) {
+            next(err);
+        }
+    }
 }
 
 module.exports = new AuthController();

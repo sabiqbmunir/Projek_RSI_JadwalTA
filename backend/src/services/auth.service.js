@@ -1,6 +1,8 @@
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const authRepository = require('../repositories/auth.repository');
+const emailService = require('./email.service');
 const { jwtSecret, jwtExpiresIn, bcryptSaltRounds } = require('../config/jwt');
 
 class AppError extends Error {
@@ -203,6 +205,122 @@ class AuthService {
             start_date,
             end_date
         });
+    }
+
+    /**
+     * Langkah 1 Lupa Password:
+     * Cek email di database; jika tidak ada kembalikan error tidak valid;
+     * jika ada buat token & kirim pesan konfirmasi (URL HTTP GET backend).
+     */
+    async requestPasswordReset({ email, backendBaseUrl, ip = '127.0.0.1' }) {
+        const cleanEmail = email.trim().toLowerCase();
+        const user = await authRepository.findUserByEmail(cleanEmail);
+
+        if (!user) {
+            await authRepository.logAudit(cleanEmail, 'PASSWORD_RESET_INVALID_EMAIL', ip, {
+                reason: 'Email tidak terdaftar di database'
+            });
+            throw new AppError('Email tidak valid atau tidak terdaftar dalam database.', 404, 'ERR-DAT-01');
+        }
+
+        const token = crypto.randomBytes(32).toString('hex');
+        await authRepository.createPasswordResetToken({
+            email: user.email,
+            token,
+            expiresMinutes: 15
+        });
+
+        const confirmUrl = `${backendBaseUrl}/api/v1/auth/reset-password/confirm?token=${encodeURIComponent(token)}`;
+        const emailNotification = await emailService.sendPasswordResetConfirmation({
+            toEmail: user.email,
+            toName: user.nama,
+            confirmUrl
+        });
+
+        await authRepository.logAudit(user.email, 'PASSWORD_RESET_REQUESTED', ip, {
+            email_sent: emailNotification.sent
+        });
+
+        let message;
+        if (emailNotification.sent) {
+            message = `Pesan konfirmasi telah dikirim ke email ${user.email}. Silakan buka email dan klik tombol konfirmasi.`;
+        } else if (emailNotification.skipped) {
+            message = `Email valid & token konfirmasi dibuat untuk ${user.email} (SMTP di backend/.env belum diisi, gunakan tombol konfirmasi simulasi di bawah).`;
+        } else {
+            throw new AppError(
+                `Gagal mengirim email konfirmasi ke ${user.email}: ${emailNotification.reason}`,
+                502,
+                'ERR-MAIL-01'
+            );
+        }
+
+        return {
+            data: {
+                email: user.email,
+                email_notification: emailNotification,
+                confirm_url_dev: emailNotification.skipped ? confirmUrl : null
+            },
+            message
+        };
+    }
+
+    /**
+     * Langkah 2 Lupa Password (HTTP GET dari tombol konfirmasi):
+     * Menghapus password lama user di database agar siap diisi password baru.
+     */
+    async confirmPasswordReset({ token, ip = '127.0.0.1' }) {
+        if (!token || String(token).trim().length < 16) {
+            return { outcome: 'INVALID_OR_EXPIRED' };
+        }
+
+        const result = await authRepository.confirmAndEraseOldPassword(String(token).trim());
+        if (result.outcome !== 'SUCCESS') {
+            return { outcome: 'INVALID_OR_EXPIRED' };
+        }
+
+        await authRepository.logAudit(result.email, 'PASSWORD_RESET_CONFIRMED', ip, {
+            action: 'Password lama dihapus, menunggu password baru'
+        });
+
+        return { outcome: 'SUCCESS', email: result.email };
+    }
+
+    /**
+     * Verifikasi token di halaman /lupa-password sebelum menampilkan box password baru
+     */
+    async verifyResetToken(token) {
+        if (!token || String(token).trim().length < 16) {
+            throw new AppError('Token konfirmasi tidak valid atau sudah kedaluwarsa.', 400, 'ERR-VAL-01');
+        }
+
+        const record = await authRepository.verifyConfirmedResetToken(String(token).trim());
+        if (!record) {
+            throw new AppError('Token konfirmasi tidak valid atau sudah kedaluwarsa.', 400, 'ERR-VAL-01');
+        }
+
+        return { valid: true, email: record.email };
+    }
+
+    /**
+     * Langkah 3 Lupa Password:
+     * Menyimpan password baru (bcrypt cost 12) setelah user klik konfirmasi.
+     */
+    async completePasswordReset({ token, password, ip = '127.0.0.1' }) {
+        const passwordHash = await bcrypt.hash(password, bcryptSaltRounds);
+        const result = await authRepository.completePasswordReset({
+            token: token.trim(),
+            passwordHash
+        });
+
+        if (result.outcome !== 'SUCCESS') {
+            throw new AppError('Token konfirmasi tidak valid atau sudah kedaluwarsa.', 400, 'ERR-VAL-01');
+        }
+
+        await authRepository.logAudit(result.email, 'PASSWORD_RESET_SUCCESS', ip, {
+            action: 'Kata sandi baru disimpan'
+        });
+
+        return { email: result.email };
     }
 }
 

@@ -71,8 +71,28 @@ const registerDosenSchema = z.object({
         .nullable()
 });
 
+const forgotPasswordSchema = z.object({
+    email: z
+        .string({ required_error: 'Email wajib diisi' })
+        .trim()
+        .email({ message: 'Masukkan alamat email yang valid' })
+        .max(100, { message: 'Email maksimal 100 karakter' })
+});
+
+const resetPasswordSchema = z.object({
+    token: z
+        .string({ required_error: 'Token reset wajib diisi' })
+        .trim()
+        .min(16, { message: 'Token konfirmasi tidak valid' }),
+    password: z
+        .string({ required_error: 'Kata sandi baru wajib diisi' })
+        .min(8, { message: 'Kata sandi baru minimal 8 karakter' })
+});
+
 module.exports = {
     loginSchema,
     registerMahasiswaSchema,
-    registerDosenSchema
+    registerDosenSchema,
+    forgotPasswordSchema,
+    resetPasswordSchema
 };

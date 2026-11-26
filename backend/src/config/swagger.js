@@ -43,6 +43,21 @@ const swaggerSpec = {
                     password: { type: 'string', example: 'Password123!' }
                 }
             },
+            ForgotPasswordInput: {
+                type: 'object',
+                required: ['email'],
+                properties: {
+                    email: { type: 'string', format: 'email', example: 'sabiq@student.uns.ac.id' }
+                }
+            },
+            ResetPasswordInput: {
+                type: 'object',
+                required: ['token', 'password'],
+                properties: {
+                    token: { type: 'string', example: 'xyz987abc123...' },
+                    password: { type: 'string', minLength: 8, example: 'PasswordBaru123!' }
+                }
+            },
             RegisterMahasiswaInput: {
                 type: 'object',
                 required: ['nim', 'nama', 'email', 'password', 'prodi', 'tahun_masuk'],
@@ -220,6 +235,67 @@ const swaggerSpec = {
                 responses: {
                     200: { description: 'Logout berhasil' },
                     401: { description: 'Token tidak valid' }
+                }
+            }
+        },
+        '/api/v1/auth/forgot-password': {
+            post: {
+                tags: ['Autentikasi'],
+                summary: 'Verifikasi email di database & kirim pesan konfirmasi reset password',
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: { $ref: '#/components/schemas/ForgotPasswordInput' }
+                        }
+                    }
+                },
+                responses: {
+                    200: { description: 'Email valid dan konfirmasi dikirim' },
+                    404: { description: 'Email tidak valid / tidak terdaftar di database' }
+                }
+            }
+        },
+        '/api/v1/auth/reset-password/confirm': {
+            get: {
+                tags: ['Autentikasi'],
+                summary: 'HTTP GET dari tombol konfirmasi email: hapus password lama & redirect ke /lupa-password',
+                parameters: [
+                    { name: 'token', in: 'query', required: true, schema: { type: 'string' } }
+                ],
+                responses: {
+                    302: { description: 'Redirect ke frontend /lupa-password?token=...&confirmed=1' }
+                }
+            }
+        },
+        '/api/v1/auth/reset-password/verify': {
+            get: {
+                tags: ['Autentikasi'],
+                summary: 'Verifikasi token reset password sudah dikonfirmasi',
+                parameters: [
+                    { name: 'token', in: 'query', required: true, schema: { type: 'string' } }
+                ],
+                responses: {
+                    200: { description: 'Token valid' },
+                    400: { description: 'Token tidak valid atau kedaluwarsa' }
+                }
+            }
+        },
+        '/api/v1/auth/reset-password/complete': {
+            post: {
+                tags: ['Autentikasi'],
+                summary: 'Simpan password baru setelah user klik konfirmasi',
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: { $ref: '#/components/schemas/ResetPasswordInput' }
+                        }
+                    }
+                },
+                responses: {
+                    200: { description: 'Kata sandi baru berhasil disimpan' },
+                    400: { description: 'Token tidak valid / kedaluwarsa' }
                 }
             }
         },

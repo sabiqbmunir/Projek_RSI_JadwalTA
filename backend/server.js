@@ -3,10 +3,12 @@ const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
 const dotenv = require('dotenv');
+const swaggerUi = require('swagger-ui-express');
 
 dotenv.config();
 
 const { getPool } = require('./src/config/database');
+const swaggerSpec = require('./src/config/swagger');
 const routes = require('./src/routes');
 const { errorHandler } = require('./src/middlewares/error.middleware');
 const { errorResponse } = require('./src/utils/response');
@@ -15,10 +17,16 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5173';
 
-// 1. Security Headers via Helmet
-app.use(helmet({
+// 1. Security Headers via Helmet (nonaktifkan CSP khusus rute /api-docs agar aset Swagger UI berjalan lancar di HTTP lokal)
+const helmetMiddleware = helmet({
     crossOriginResourcePolicy: { policy: "cross-origin" }
-}));
+});
+app.use((req, res, next) => {
+    if (req.path.startsWith('/api-docs')) {
+        return next();
+    }
+    return helmetMiddleware(req, res, next);
+});
 
 // 2. CORS Setup
 app.use(cors({
@@ -37,7 +45,26 @@ if (process.env.NODE_ENV !== 'test') {
     app.use(morgan('dev'));
 }
 
-// 5. Mount API Routes with /api/v1 prefix
+// 5. Dokumentasi & Testing API (Swagger UI)
+app.get('/api-docs.json', (req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.send(swaggerSpec);
+});
+app.use(
+    '/api-docs',
+    swaggerUi.serve,
+    swaggerUi.setup(swaggerSpec, {
+        explorer: true,
+        customSiteTitle: 'API Docs — SI Penjadwalan TA',
+        swaggerOptions: {
+            persistAuthorization: true,
+            docExpansion: 'list'
+        }
+    })
+);
+app.get('/api/v1/docs', (req, res) => res.redirect('/api-docs'));
+
+// 6. Mount API Routes with /api/v1 prefix
 app.use('/api/v1', routes);
 
 // 6. Handle 404 Not Found

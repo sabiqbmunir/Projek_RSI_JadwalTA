@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { ChevronLeft, ChevronRight, Send, Check } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, Send, Check, Clock } from "lucide-react";
 
 const PER_PAGE = 8;
 const TOTAL_PAGES = 5;
@@ -18,12 +18,24 @@ const DEFAULT_DOSEN = [
 
 export default function MahasiswaDosenPembimbing({
   dosenList = [],
+  myBimbingan = [],
+  onAjukanBimbingan,
   persetujuanCount = 0,
   setPersetujuanCount,
   onNotify,
 }) {
   const [page, setPage] = useState(1);
-  const [requestedDosen, setRequestedDosen] = useState({});
+  const [submittingNip, setSubmittingNip] = useState(null);
+
+  const statusByNip = useMemo(() => {
+    const map = {};
+    for (const item of myBimbingan) {
+      map[item.nip] = (item.status || "").toLowerCase();
+    }
+    return map;
+  }, [myBimbingan]);
+
+  const effectiveCount = myBimbingan.length > 0 ? myBimbingan.length : persetujuanCount;
 
   // Gabungkan list dosen dari database / API dengan default
   const sourceList = dosenList && dosenList.length > 0 ? dosenList : DEFAULT_DOSEN;
@@ -36,6 +48,7 @@ export default function MahasiswaDosenPembimbing({
       nama: item ? item.nama : "-",
       nip: item ? item.nip : "-",
       kepakaran: item ? item.kepakaran : "-",
+      jumlahBimbingan: item ? (item.jumlah_bimbingan_aktif ?? item.jumlah_bimbingan ?? 0) : null,
     };
   });
 
@@ -43,15 +56,25 @@ export default function MahasiswaDosenPembimbing({
   const pageBtn =
     "flex h-8 min-w-8 items-center justify-center rounded-lg border border-slate-200 px-2.5 text-xs font-semibold transition";
 
-  const handleKirimPersetujuan = (dosenItem) => {
-    if (requestedDosen[dosenItem.no]) return;
-    if (persetujuanCount >= 2) {
+  const handleKirimPersetujuan = async (dosenItem) => {
+    if (statusByNip[dosenItem.nip] || submittingNip) return;
+    if (effectiveCount >= 2) {
       if (onNotify) {
         onNotify("Maksimal hanya dapat mengirimkan 2 pengajuan persetujuan bimbingan!");
       }
       return;
     }
-    setRequestedDosen((prev) => ({ ...prev, [dosenItem.no]: true }));
+
+    if (onAjukanBimbingan) {
+      setSubmittingNip(dosenItem.nip);
+      try {
+        await onAjukanBimbingan(dosenItem);
+      } finally {
+        setSubmittingNip(null);
+      }
+      return;
+    }
+
     if (setPersetujuanCount) {
       setPersetujuanCount((prev) => prev + 1);
     }
@@ -72,53 +95,75 @@ export default function MahasiswaDosenPembimbing({
         </div>
         <div className="inline-flex items-center gap-2 rounded-full bg-sky-50 px-4 py-1.5 text-xs font-bold text-sky-800 border border-sky-200">
           <span>Status Pengajuan:</span>
-          <span className="font-extrabold text-[#0284c7]">{persetujuanCount} / 2 Dosen Terpilih</span>
+          <span className="font-extrabold text-[#0284c7]">{effectiveCount} / 2 Dosen Terpilih</span>
         </div>
       </div>
 
       {/* Tabel */}
       <section className="card-shadow overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-6 shadow-xs">
         <div className="min-h-[560px] overflow-x-auto">
-          <table className="w-full min-w-[700px] text-left text-sm">
+          <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 text-xs font-bold uppercase tracking-wider text-slate-600 bg-slate-50/70">
-                <th className="w-20 px-6 py-4">No</th>
-                <th className="w-80 py-4">Nama Dosen</th>
-                <th className="py-4">Bidang Kepakaran</th>
-                <th className="w-48 py-4 text-center">Persetujuan</th>
+                <th className="w-14 px-4 py-4">No</th>
+                <th className="px-4 py-4">Nama Dosen</th>
+                <th className="px-4 py-4">Bidang Kepakaran</th>
+                <th className="px-4 py-4 text-center whitespace-nowrap">Mahasiswa Bimbingan</th>
+                <th className="px-4 py-4 text-center whitespace-nowrap">Persetujuan</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {rows.map((d) => {
-                const isRequested = !!requestedDosen[d.no];
+                const reqStatus = statusByNip[d.nip];
+                const isApproved = reqStatus === "disetujui";
+                const isPending = reqStatus === "menunggu";
+                const isSubmitting = submittingNip === d.nip;
                 const isEmpty = d.nama === "-";
                 return (
                   <tr key={d.no} className="hover:bg-slate-50/60 transition-colors">
-                    <td className="px-6 py-4 text-slate-500 font-medium">{d.no}</td>
-                    <td className="py-4">
+                    <td className="px-4 py-4 text-slate-500 font-medium">{d.no}</td>
+                    <td className="px-4 py-4">
                       <span className="font-bold text-slate-900 block">{d.nama}</span>
                       {d.nip !== "-" && <span className="text-[11px] text-slate-400 font-mono">NIP. {d.nip}</span>}
                     </td>
-                    <td className="py-4 text-xs text-slate-600">{d.kepakaran}</td>
-                    <td className="py-4 text-center">
+                    <td className="px-4 py-4 text-xs text-slate-600">{d.kepakaran}</td>
+                    <td className="px-4 py-4 text-center whitespace-nowrap">
+                      {!isEmpty ? (
+                        <span className="inline-block rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-xs font-bold text-sky-800">
+                          {d.jumlahBimbingan} Mahasiswa
+                        </span>
+                      ) : (
+                        <span className="text-slate-300">-</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-4 text-center whitespace-nowrap">
                       {!isEmpty ? (
                         <button
                           type="button"
-                          disabled={isRequested || persetujuanCount >= 2}
+                          disabled={Boolean(reqStatus) || effectiveCount >= 2 || isSubmitting}
                           onClick={() => handleKirimPersetujuan(d)}
-                          className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold shadow-xs transition-colors ${
-                            isRequested
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold shadow-xs transition-colors ${
+                            isApproved
                               ? "bg-emerald-600 text-white cursor-default"
-                              : persetujuanCount >= 2
+                              : isPending
+                              ? "bg-amber-500 text-white cursor-default"
+                              : effectiveCount >= 2 || isSubmitting
                               ? "bg-slate-200 text-slate-400 cursor-not-allowed"
                               : "bg-[#0ea5e9] text-white hover:bg-sky-600 active:scale-[.98]"
                           }`}
                         >
-                          {isRequested ? (
+                          {isApproved ? (
                             <>
                               <Check size={14} />
-                              <span>Terkirim</span>
+                              <span>Disetujui (Tabel 1)</span>
                             </>
+                          ) : isPending ? (
+                            <>
+                              <Clock size={14} />
+                              <span>Menunggu (Tabel 2)</span>
+                            </>
+                          ) : isSubmitting ? (
+                            <span>Mengirim...</span>
                           ) : (
                             <>
                               <Send size={13} />

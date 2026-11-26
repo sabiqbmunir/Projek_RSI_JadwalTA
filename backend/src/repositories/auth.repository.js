@@ -40,15 +40,21 @@ class AuthRepository {
                 d.nama,
                 d.email,
                 d.password,
-                d.jumlah_bimbingan,
+                ISNULL(pb.jumlah_tabel1, 0) AS jumlah_bimbingan,
                 d.role,
                 'Admin' AS normalized_role,
                 'dosen' AS user_type,
                 STRING_AGG(k.kepakaran, ', ') AS kepakaran
             FROM Dosen d
             LEFT JOIN Dosen_Kepakaran k ON d.nip = k.nip
+            LEFT JOIN (
+                SELECT nip, COUNT(*) AS jumlah_tabel1
+                FROM Pembimbing
+                WHERE LOWER(status) = 'disetujui'
+                GROUP BY nip
+            ) pb ON d.nip = pb.nip
             WHERE d.email = @email
-            GROUP BY d.nip, d.nama, d.email, d.password, d.jumlah_bimbingan, d.role
+            GROUP BY d.nip, d.nama, d.email, d.password, d.role, pb.jumlah_tabel1
         `);
 
         if (dosenRes.recordset.length > 0) {
@@ -184,52 +190,111 @@ class AuthRepository {
     }
 
     /**
-     * Mendapatkan daftar audit log dengan pagination
+     * Mendapatkan daftar audit log dengan pagination dan filter slicer
      */
-    async getAuditLogs({ page = 1, per_page = 15, email = null, aksi = null }) {
+    async getAuditLogs({
+        page = 1,
+        per_page = 15,
+        email = null,
+        aksi = null,
+        target = null,
+        start_date = null,
+        end_date = null
+    }) {
         const pool = await getPool();
         const sql = getSql();
 
         const offset = (page - 1) * per_page;
 
+        const aksiList = aksi
+            ? String(aksi).split(',').map((s) => s.trim()).filter(Boolean)
+            : [];
+        const targetList = target
+            ? String(target).split(',').map((s) => s.trim()).filter(Boolean)
+            : [];
+
+        const startDt = start_date ? new Date(`${start_date}T00:00:00+07:00`) : null;
+        const endDt = end_date ? new Date(`${end_date}T23:59:59.999+07:00`) : null;
+
+        const buildWhereAndBind = (req) => {
+            const whereClauses = [];
+
+            if (email) {
+                req.input('email', sql.NVarChar(150), `%${email.trim()}%`);
+                whereClauses.push('user_email LIKE @email');
+            }
+
+            if (aksiList.length > 0) {
+                const placeholders = aksiList.map((val, idx) => {
+                    const param = `aksi_${idx}`;
+                    req.input(param, sql.NVarChar(50), val);
+                    return `@${param}`;
+                });
+                whereClauses.push(`jenis_aksi IN (${placeholders.join(', ')})`);
+            }
+
+            if (targetList.length > 0) {
+                const placeholders = targetList.map((val, idx) => {
+                    const param = `target_${idx}`;
+                    req.input(param, sql.NVarChar(50), val);
+                    return `@${param}`;
+                });
+                whereClauses.push(`tabel_target IN (${placeholders.join(', ')})`);
+            }
+
+            if (startDt && !Number.isNaN(startDt.getTime())) {
+                req.input('startDate', sql.DateTime2, startDt);
+                whereClauses.push('waktu_dibuat >= @startDate');
+            }
+
+            if (endDt && !Number.isNaN(endDt.getTime())) {
+                req.input('endDate', sql.DateTime2, endDt);
+                whereClauses.push('waktu_dibuat <= @endDate');
+            }
+
+            return whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
+        };
+
         const countReq = pool.request();
-        let whereClauses = [];
-        if (email) {
-            countReq.input('email', sql.NVarChar(150), `%${email}%`);
-            whereClauses.push("user_email LIKE @email");
-        }
-        if (aksi) {
-            countReq.input('aksi', sql.NVarChar(50), aksi);
-            whereClauses.push("jenis_aksi = @aksi");
-        }
-
-        const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
-
-        const countRes = await countReq.query(`SELECT COUNT(*) AS total FROM Log_audit ${whereSql}`);
+        const countWhere = buildWhereAndBind(countReq);
+        const countRes = await countReq.query(`SELECT COUNT(*) AS total FROM Log_audit ${countWhere}`);
         const total = countRes.recordset[0].total;
 
         const dataReq = pool.request();
-        if (email) dataReq.input('email', sql.NVarChar(150), `%${email}%`);
-        if (aksi) dataReq.input('aksi', sql.NVarChar(50), aksi);
+        const dataWhere = buildWhereAndBind(dataReq);
         dataReq.input('offset', sql.Int, offset);
         dataReq.input('per_page', sql.Int, per_page);
 
-        const dataRes = await dataReq.query(`
-            SELECT 
-                log_id,
-                user_email,
-                jenis_aksi,
-                tabel_target,
-                id_target,
-                old_values,
-                new_values,
-                alamat_ip,
-                waktu_dibuat
-            FROM Log_audit
-            ${whereSql}
-            ORDER BY waktu_dibuat DESC
-            OFFSET @offset ROWS FETCH NEXT @per_page ROWS ONLY
-        `);
+        const [dataRes, actionsRes, targetsRes] = await Promise.all([
+            dataReq.query(`
+                SELECT 
+                    log_id,
+                    user_email,
+                    jenis_aksi,
+                    tabel_target,
+                    id_target,
+                    old_values,
+                    new_values,
+                    alamat_ip,
+                    waktu_dibuat
+                FROM Log_audit
+                ${dataWhere}
+                ORDER BY waktu_dibuat DESC
+                OFFSET @offset ROWS FETCH NEXT @per_page ROWS ONLY
+            `),
+            pool.request().query(`
+                SELECT DISTINCT jenis_aksi
+                FROM Log_audit
+                WHERE jenis_aksi IS NOT NULL
+                ORDER BY jenis_aksi ASC
+            `),
+            pool.request().query(`
+                SELECT DISTINCT tabel_target
+                FROM Log_audit
+                WHERE tabel_target IS NOT NULL
+                ORDER BY tabel_target ASC
+            `)
+        ]);
 
         return {
             data: dataRes.recordset,
@@ -237,7 +302,11 @@ class AuthRepository {
                 current_page: page,
                 per_page: per_page,
                 total: total,
-                last_page: Math.ceil(total / per_page) || 1
+                last_page: Math.ceil(total / per_page) || 1,
+                facets: {
+                    actions: actionsRes.recordset.map((r) => r.jenis_aksi),
+                    targets: targetsRes.recordset.map((r) => r.tabel_target)
+                }
             }
         };
     }

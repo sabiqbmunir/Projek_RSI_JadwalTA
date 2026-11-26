@@ -4,10 +4,14 @@ const router = express.Router();
 const authRoutes = require('./auth.routes');
 const adminRoutes = require('./admin.routes');
 const userRoutes = require('./user.routes');
+const bimbinganRoutes = require('./bimbingan.routes');
+const pesanRoutes = require('./pesan.routes');
 
 // Prefix /api/v1/
 router.use('/auth', authRoutes);
 router.use('/admin', adminRoutes);
+router.use('/bimbingan', bimbinganRoutes);
+router.use('/pesan', pesanRoutes);
 router.use('/', userRoutes);
 
 // Root health check endpoint

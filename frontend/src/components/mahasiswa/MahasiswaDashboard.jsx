@@ -12,13 +12,30 @@ export default function MahasiswaDashboard({
   currentUser,
   handleLogout,
   dosenList,
+  myBimbingan = [],
+  onAjukanBimbingan,
   persetujuanCount,
   setPersetujuanCount,
   actionNotice,
   notify,
-  pesanList,
+  inboxMessages = [],
+  sentMessages = [],
+  messageContacts = [],
+  onSendMessage,
+  onMarkMessageRead,
+  onRefreshMessages,
+  onRefreshDosen,
 }) {
   const [activeMenu, setActiveMenu] = useState("profil");
+
+  const handleSelectMenu = (menuId) => {
+    setActiveMenu(menuId);
+    if (menuId === "pesan" && onRefreshMessages) {
+      onRefreshMessages();
+    } else if (menuId === "dosen_pembimbing" && onRefreshDosen) {
+      onRefreshDosen();
+    }
+  };
 
   const renderContent = () => {
     switch (activeMenu) {
@@ -40,13 +57,24 @@ export default function MahasiswaDashboard({
         return (
           <MahasiswaDosenPembimbing
             dosenList={dosenList}
+            myBimbingan={myBimbingan}
+            onAjukanBimbingan={onAjukanBimbingan}
             persetujuanCount={persetujuanCount}
             setPersetujuanCount={setPersetujuanCount}
             onNotify={notify}
           />
         );
       case "pesan":
-        return <MahasiswaPesan pesanList={pesanList} />;
+        return (
+          <MahasiswaPesan
+            inboxMessages={inboxMessages}
+            sentMessages={sentMessages}
+            messageContacts={messageContacts}
+            onSendMessage={onSendMessage}
+            onMarkMessageRead={onMarkMessageRead}
+            onRefreshMessages={onRefreshMessages}
+          />
+        );
       default:
         return <MahasiswaProfil currentUser={currentUser} />;
     }
@@ -57,7 +85,7 @@ export default function MahasiswaDashboard({
       {/* Sidebar Mahasiswa */}
       <MahasiswaSidebar
         activeMenu={activeMenu}
-        onSelect={setActiveMenu}
+        onSelect={handleSelectMenu}
         onLogout={handleLogout}
       />
 

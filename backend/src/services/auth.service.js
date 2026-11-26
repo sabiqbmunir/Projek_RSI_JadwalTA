@@ -190,8 +190,19 @@ class AuthService {
         const per_page = Math.min(100, Math.max(1, parseInt(query.per_page || '15', 10)));
         const email = query.email || null;
         const aksi = query.aksi || null;
+        const target = query.target || null;
+        const start_date = query.start_date || null;
+        const end_date = query.end_date || null;
 
-        return await authRepository.getAuditLogs({ page, per_page, email, aksi });
+        return await authRepository.getAuditLogs({
+            page,
+            per_page,
+            email,
+            aksi,
+            target,
+            start_date,
+            end_date
+        });
     }
 }
 

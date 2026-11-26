@@ -36,13 +36,20 @@ class UserController {
                     d.nip,
                     d.nama,
                     d.email,
+                    ISNULL(pb.jumlah_tabel1, 0) AS jumlah_bimbingan_aktif,
                     d.jumlah_bimbingan,
                     d.role,
                     STRING_AGG(k.kepakaran, ', ') AS kepakaran
                 FROM Dosen d
                 LEFT JOIN Dosen_Kepakaran k ON d.nip = k.nip
+                LEFT JOIN (
+                    SELECT nip, COUNT(*) AS jumlah_tabel1
+                    FROM Pembimbing
+                    WHERE LOWER(status) = 'disetujui'
+                    GROUP BY nip
+                ) pb ON d.nip = pb.nip
                 ${whereClause}
-                GROUP BY d.nip, d.nama, d.email, d.jumlah_bimbingan, d.role
+                GROUP BY d.nip, d.nama, d.email, d.jumlah_bimbingan, d.role, pb.jumlah_tabel1
                 ORDER BY d.nama ASC
                 OFFSET @offset ROWS FETCH NEXT @per_page ROWS ONLY
             `);

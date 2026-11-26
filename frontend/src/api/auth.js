@@ -124,8 +124,22 @@ export const authApi = {
         }
     },
 
-    async getAuditLogs(page = 1, per_page = 15) {
-        return await apiFetch(`/admin/audit-logs?page=${page}&per_page=${per_page}`, {
+    async getAuditLogs(pageOrOptions = 1, per_page = 15) {
+        const opts =
+            typeof pageOrOptions === 'object' && pageOrOptions !== null
+                ? pageOrOptions
+                : { page: pageOrOptions, per_page };
+
+        const params = new URLSearchParams();
+        params.set('page', String(opts.page || 1));
+        params.set('per_page', String(opts.per_page || 15));
+        if (opts.email) params.set('email', opts.email);
+        if (opts.aksi) params.set('aksi', opts.aksi);
+        if (opts.target) params.set('target', opts.target);
+        if (opts.start_date) params.set('start_date', opts.start_date);
+        if (opts.end_date) params.set('end_date', opts.end_date);
+
+        return await apiFetch(`/admin/audit-logs?${params.toString()}`, {
             method: 'GET'
         });
     },
@@ -139,6 +153,63 @@ export const authApi = {
     async getMahasiswaList(page = 1, per_page = 15) {
         return await apiFetch(`/mahasiswa?page=${page}&per_page=${per_page}`, {
             method: 'GET'
+        });
+    },
+
+    async getMyBimbingan() {
+        return await apiFetch('/bimbingan/saya', {
+            method: 'GET'
+        });
+    },
+
+    async ajukanBimbingan(nip) {
+        return await apiFetch('/bimbingan/ajukan', {
+            method: 'POST',
+            body: JSON.stringify({ nip })
+        });
+    },
+
+    async getDosenBimbingan() {
+        return await apiFetch('/bimbingan/dosen', {
+            method: 'GET'
+        });
+    },
+
+    async terimaBimbingan(nim) {
+        return await apiFetch(`/bimbingan/dosen/${encodeURIComponent(nim)}/terima`, {
+            method: 'PATCH'
+        });
+    },
+
+    async batalkanBimbingan(nim, { tanggal, alasan }) {
+        return await apiFetch(`/bimbingan/dosen/${encodeURIComponent(nim)}/batal`, {
+            method: 'POST',
+            body: JSON.stringify({ tanggal, alasan })
+        });
+    },
+
+    async getMessages() {
+        return await apiFetch('/pesan', {
+            method: 'GET'
+        });
+    },
+
+    async getMessageContacts() {
+        return await apiFetch('/pesan/kontak', {
+            method: 'GET'
+        });
+    },
+
+    async sendMessage({ penerima_email, header, isi_pesan }) {
+        return await apiFetch('/pesan', {
+            method: 'POST',
+            body: JSON.stringify({ penerima_email, header, isi_pesan })
+        });
+    },
+
+    async markMessageAsRead(idPesan) {
+        return await apiFetch(`/pesan/${encodeURIComponent(idPesan)}/baca`, {
+            method: 'PATCH'
         });
     }
 };

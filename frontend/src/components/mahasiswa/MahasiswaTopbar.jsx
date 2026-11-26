@@ -44,7 +44,7 @@ export default function MahasiswaTopbar({ currentUser, actionNotice }) {
               {currentUser?.nama || "User"}
             </span>
             <span className="text-[11px] text-slate-400 leading-none">
-              {currentUser?.nim || "Mahasiswa"}
+              {currentUser?.nim || (currentUser?.nip ? `NIP. ${currentUser.nip}` : currentUser?.peran || currentUser?.role || "Mahasiswa")}
             </span>
           </div>
         </div>

@@ -1,0 +1,410 @@
+const swaggerSpec = {
+    openapi: '3.0.3',
+    info: {
+        title: 'Sistem Informasi Penjadwalan Tugas Akhir API',
+        version: '1.0.0',
+        description:
+            'Dokumentasi & interactive testing API untuk Sistem Informasi Penjadwalan Tugas Akhir (UNS). ' +
+            'Gunakan endpoint **POST /api/v1/auth/login** untuk mendapatkan JWT token, lalu klik tombol **Authorize** di kanan atas dan tempel token Anda.'
+    },
+    servers: [
+        {
+            url: '/',
+            description: 'Server Aktif Saat Ini'
+        },
+        {
+            url: 'http://localhost:3000',
+            description: 'Local Backend Server'
+        }
+    ],
+    tags: [
+        { name: 'Health', description: 'Status & kesehatan server API' },
+        { name: 'Autentikasi', description: 'Login, registrasi, profil aktif, dan logout' },
+        { name: 'Pengguna (Dosen & Mahasiswa)', description: 'Daftar dosen pembimbing dan daftar mahasiswa' },
+        { name: 'Bimbingan TA', description: 'Pengajuan pembimbing, auto-approve kuota 10, approval Tabel 2, dan pembatalan' },
+        { name: 'Pesan & Email', description: 'Pesan antar-akun di web + notifikasi email SMTP keluar' },
+        { name: 'Audit Log (Admin)', description: 'Riwayat aktivitas sistem & slicer khusus SuperAdmin' }
+    ],
+    components: {
+        securitySchemes: {
+            bearerAuth: {
+                type: 'http',
+                scheme: 'bearer',
+                bearerFormat: 'JWT',
+                description: 'Masukkan JWT token hasil dari /api/v1/auth/login (tanpa kata Bearer)'
+            }
+        },
+        schemas: {
+            LoginInput: {
+                type: 'object',
+                required: ['email', 'password'],
+                properties: {
+                    email: { type: 'string', format: 'email', example: 'dwi@gmail.com' },
+                    password: { type: 'string', example: 'Password123!' }
+                }
+            },
+            RegisterMahasiswaInput: {
+                type: 'object',
+                required: ['nim', 'nama', 'email', 'password', 'prodi', 'tahun_masuk'],
+                properties: {
+                    nim: { type: 'string', example: 'L0225100' },
+                    nama: { type: 'string', example: 'Mahasiswa Uji' },
+                    email: { type: 'string', format: 'email', example: 'mhs.uji@student.uns.ac.id' },
+                    password: { type: 'string', minLength: 8, example: 'Password123!' },
+                    prodi: { type: 'string', example: 'S1 Informatika' },
+                    tahun_masuk: { type: 'integer', example: 2025 },
+                    judul: { type: 'string', nullable: true, example: 'Sistem Penjadwalan TA Berbasis Web' }
+                }
+            },
+            RegisterDosenInput: {
+                type: 'object',
+                required: ['nip', 'nama', 'email', 'password'],
+                properties: {
+                    nip: { type: 'string', example: '198801012015011001' },
+                    nama: { type: 'string', example: 'Dr. Dosen Uji, M.Kom.' },
+                    email: { type: 'string', format: 'email', example: 'dosen.uji@staff.uns.ac.id' },
+                    password: { type: 'string', minLength: 8, example: 'Password123!' },
+                    kepakaran: { type: 'string', nullable: true, example: 'Rekayasa Perangkat Lunak' }
+                }
+            },
+            RegisterUniversalInput: {
+                type: 'object',
+                required: ['role', 'nama', 'email', 'password'],
+                properties: {
+                    role: { type: 'string', enum: ['mahasiswa', 'dosen'], example: 'mahasiswa' },
+                    nim: { type: 'string', example: 'L0225101' },
+                    nip: { type: 'string', example: '198801012015011002' },
+                    nama: { type: 'string', example: 'Pengguna Baru' },
+                    email: { type: 'string', format: 'email', example: 'baru@student.uns.ac.id' },
+                    password: { type: 'string', example: 'Password123!' },
+                    prodi: { type: 'string', example: 'S1 Informatika' },
+                    tahun_masuk: { type: 'integer', example: 2025 },
+                    judul: { type: 'string', example: 'Judul Skripsi' },
+                    kepakaran: { type: 'string', example: 'Data Science' }
+                }
+            },
+            AjukanBimbinganInput: {
+                type: 'object',
+                required: ['nip'],
+                properties: {
+                    nip: { type: 'string', example: '1234567890', description: 'NIP dosen pembimbing tujuan' }
+                }
+            },
+            BatalkanBimbinganInput: {
+                type: 'object',
+                required: ['tanggal', 'alasan'],
+                properties: {
+                    tanggal: { type: 'string', format: 'date', example: '2026-11-26' },
+                    alasan: { type: 'string', example: 'Topik penelitian belum sesuai bidang kepakaran.' }
+                }
+            },
+            KirimPesanInput: {
+                type: 'object',
+                required: ['penerima_email', 'header', 'isi_pesan'],
+                properties: {
+                    penerima_email: { type: 'string', format: 'email', example: 'fauzi@gmail.com' },
+                    header: { type: 'string', maxLength: 150, example: 'Jadwal Bimbingan Minggu Ini' },
+                    isi_pesan: { type: 'string', example: 'Silakan kirim draft bab 1 sebelum hari Jumat.' }
+                }
+            },
+            StandardResponse: {
+                type: 'object',
+                properties: {
+                    status: { type: 'string', example: 'success' },
+                    data: { nullable: true },
+                    message: { type: 'string', example: 'Berhasil' },
+                    errors: { type: 'array', items: {} }
+                }
+            }
+        }
+    },
+    paths: {
+        '/api/v1/health': {
+            get: {
+                tags: ['Health'],
+                summary: 'Cek status API & koneksi database',
+                responses: {
+                    200: { description: 'API beroperasi normal' }
+                }
+            }
+        },
+        '/api/v1/auth/login': {
+            post: {
+                tags: ['Autentikasi'],
+                summary: 'Login akun (Mahasiswa, Dosen, atau Admin Divisi TA)',
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: { $ref: '#/components/schemas/LoginInput' }
+                        }
+                    }
+                },
+                responses: {
+                    200: { description: 'Login berhasil dan mengembalikan JWT token' },
+                    401: { description: 'Email atau kata sandi tidak valid' }
+                }
+            }
+        },
+        '/api/v1/auth/register/mahasiswa': {
+            post: {
+                tags: ['Autentikasi'],
+                summary: 'Registrasi akun Mahasiswa baru',
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: { $ref: '#/components/schemas/RegisterMahasiswaInput' }
+                        }
+                    }
+                },
+                responses: {
+                    201: { description: 'Registrasi mahasiswa berhasil' },
+                    409: { description: 'Email atau NIM sudah terdaftar' },
+                    422: { description: 'Validasi input gagal' }
+                }
+            }
+        },
+        '/api/v1/auth/register/dosen': {
+            post: {
+                tags: ['Autentikasi'],
+                summary: 'Registrasi akun Dosen baru',
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: { $ref: '#/components/schemas/RegisterDosenInput' }
+                        }
+                    }
+                },
+                responses: {
+                    201: { description: 'Registrasi dosen berhasil' },
+                    409: { description: 'Email atau NIP sudah terdaftar' },
+                    422: { description: 'Validasi input gagal' }
+                }
+            }
+        },
+        '/api/v1/auth/register': {
+            post: {
+                tags: ['Autentikasi'],
+                summary: 'Registrasi universal berdasarkan field role',
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: { $ref: '#/components/schemas/RegisterUniversalInput' }
+                        }
+                    }
+                },
+                responses: {
+                    201: { description: 'Registrasi berhasil' }
+                }
+            }
+        },
+        '/api/v1/auth/me': {
+            get: {
+                tags: ['Autentikasi'],
+                summary: 'Ambil profil pengguna yang sedang login',
+                security: [{ bearerAuth: [] }],
+                responses: {
+                    200: { description: 'Profil pengguna berhasil diambil' },
+                    401: { description: 'Token tidak valid / belum login' }
+                }
+            }
+        },
+        '/api/v1/auth/logout': {
+            post: {
+                tags: ['Autentikasi'],
+                summary: 'Logout dan catat ke audit log',
+                security: [{ bearerAuth: [] }],
+                responses: {
+                    200: { description: 'Logout berhasil' },
+                    401: { description: 'Token tidak valid' }
+                }
+            }
+        },
+        '/api/v1/dosen': {
+            get: {
+                tags: ['Pengguna (Dosen & Mahasiswa)'],
+                summary: 'Daftar dosen pembimbing beserta jumlah bimbingan aktif (Tabel 1)',
+                security: [{ bearerAuth: [] }],
+                parameters: [
+                    { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+                    { name: 'per_page', in: 'query', schema: { type: 'integer', default: 15 } },
+                    { name: 'q', in: 'query', schema: { type: 'string' }, description: 'Cari berdasarkan nama atau NIP' }
+                ],
+                responses: {
+                    200: { description: 'Daftar dosen berhasil diambil' },
+                    401: { description: 'Belum login' }
+                }
+            }
+        },
+        '/api/v1/mahasiswa': {
+            get: {
+                tags: ['Pengguna (Dosen & Mahasiswa)'],
+                summary: 'Daftar mahasiswa (khusus Admin & SuperAdmin)',
+                security: [{ bearerAuth: [] }],
+                parameters: [
+                    { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+                    { name: 'per_page', in: 'query', schema: { type: 'integer', default: 15 } },
+                    { name: 'q', in: 'query', schema: { type: 'string' }, description: 'Cari berdasarkan nama atau NIM' }
+                ],
+                responses: {
+                    200: { description: 'Daftar mahasiswa berhasil diambil' },
+                    403: { description: 'Akses ditolak (bukan Admin/SuperAdmin)' }
+                }
+            }
+        },
+        '/api/v1/bimbingan/saya': {
+            get: {
+                tags: ['Bimbingan TA'],
+                summary: 'Lihat daftar pengajuan pembimbing milik mahasiswa login',
+                security: [{ bearerAuth: [] }],
+                responses: {
+                    200: { description: 'Daftar pengajuan bimbingan berhasil diambil' },
+                    403: { description: 'Hanya untuk peran Mahasiswa (User)' }
+                }
+            }
+        },
+        '/api/v1/bimbingan/ajukan': {
+            post: {
+                tags: ['Bimbingan TA'],
+                summary: 'Kirim pengajuan dosen pembimbing (otomatis ke Tabel 1 jika <= 10, atau Tabel 2 jika sudah 10)',
+                security: [{ bearerAuth: [] }],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: { $ref: '#/components/schemas/AjukanBimbinganInput' }
+                        }
+                    }
+                },
+                responses: {
+                    201: { description: 'Pengajuan berhasil disimpan' },
+                    400: { description: 'Batas maksimal 2 pengajuan tercapai' },
+                    409: { description: 'Sudah pernah mengajukan ke dosen ini' }
+                }
+            }
+        },
+        '/api/v1/bimbingan/dosen': {
+            get: {
+                tags: ['Bimbingan TA'],
+                summary: 'Lihat Tabel 1 (disetujui) dan Tabel 2 (menunggu) milik dosen login',
+                security: [{ bearerAuth: [] }],
+                responses: {
+                    200: { description: 'Daftar mahasiswa bimbingan berhasil diambil' },
+                    403: { description: 'Khusus Dosen / Admin' }
+                }
+            }
+        },
+        '/api/v1/bimbingan/dosen/{nim}/terima': {
+            patch: {
+                tags: ['Bimbingan TA'],
+                summary: 'Approve mahasiswa dari Tabel 2 agar masuk ke Tabel 1',
+                security: [{ bearerAuth: [] }],
+                parameters: [
+                    { name: 'nim', in: 'path', required: true, schema: { type: 'string' }, example: 'L0225090' }
+                ],
+                responses: {
+                    200: { description: 'Persetujuan mahasiswa diterima' },
+                    404: { description: 'Permohonan mahasiswa tidak ditemukan' }
+                }
+            }
+        },
+        '/api/v1/bimbingan/dosen/{nim}/batal': {
+            post: {
+                tags: ['Bimbingan TA'],
+                summary: 'Batalkan bimbingan mahasiswa dari Tabel 1 dengan tanggal & alasan',
+                security: [{ bearerAuth: [] }],
+                parameters: [
+                    { name: 'nim', in: 'path', required: true, schema: { type: 'string' }, example: 'L0225090' }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: { $ref: '#/components/schemas/BatalkanBimbinganInput' }
+                        }
+                    }
+                },
+                responses: {
+                    200: { description: 'Pembatalan bimbingan berhasil diproses' },
+                    404: { description: 'Mahasiswa bimbingan aktif tidak ditemukan' }
+                }
+            }
+        },
+        '/api/v1/pesan': {
+            get: {
+                tags: ['Pesan & Email'],
+                summary: 'Ambil kotak masuk (inbox) dan pesan terkirim (sent) akun aktif',
+                security: [{ bearerAuth: [] }],
+                responses: {
+                    200: { description: 'Daftar pesan berhasil diambil' }
+                }
+            },
+            post: {
+                tags: ['Pesan & Email'],
+                summary: 'Kirim pesan antar-akun (simpan ke tabel Pesan + kirim notifikasi email SMTP)',
+                security: [{ bearerAuth: [] }],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: { $ref: '#/components/schemas/KirimPesanInput' }
+                        }
+                    }
+                },
+                responses: {
+                    201: { description: 'Pesan berhasil dikirim' },
+                    404: { description: 'Email penerima tidak terdaftar di database' }
+                }
+            }
+        },
+        '/api/v1/pesan/kontak': {
+            get: {
+                tags: ['Pesan & Email'],
+                summary: 'Ambil daftar email pengguna terdaftar di database (Admin, Dosen, Mahasiswa)',
+                security: [{ bearerAuth: [] }],
+                responses: {
+                    200: { description: 'Daftar kontak berhasil diambil' }
+                }
+            }
+        },
+        '/api/v1/pesan/{id}/baca': {
+            patch: {
+                tags: ['Pesan & Email'],
+                summary: 'Tandai pesan masuk sebagai sudah dibaca',
+                security: [{ bearerAuth: [] }],
+                parameters: [
+                    { name: 'id', in: 'path', required: true, schema: { type: 'integer' }, example: 1 }
+                ],
+                responses: {
+                    200: { description: 'Status dibaca diperbarui' },
+                    404: { description: 'Pesan tidak ditemukan' }
+                }
+            }
+        },
+        '/api/v1/admin/audit-logs': {
+            get: {
+                tags: ['Audit Log (Admin)'],
+                summary: 'Ambil riwayat audit log dengan slicer & pagination (khusus SuperAdmin)',
+                security: [{ bearerAuth: [] }],
+                parameters: [
+                    { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+                    { name: 'per_page', in: 'query', schema: { type: 'integer', default: 15 } },
+                    { name: 'email', in: 'query', schema: { type: 'string' }, description: 'Filter partial email pengguna' },
+                    { name: 'aksi', in: 'query', schema: { type: 'string' }, description: 'Filter jenis_aksi (bisa pisah koma)' },
+                    { name: 'target', in: 'query', schema: { type: 'string' }, description: 'Filter tabel_target (bisa pisah koma)' },
+                    { name: 'start_date', in: 'query', schema: { type: 'string', format: 'date' }, description: 'Tanggal awal (YYYY-MM-DD)' },
+                    { name: 'end_date', in: 'query', schema: { type: 'string', format: 'date' }, description: 'Tanggal akhir (YYYY-MM-DD)' }
+                ],
+                responses: {
+                    200: { description: 'Audit log berhasil diambil' },
+                    403: { description: 'Hanya dapat diakses oleh SuperAdmin' }
+                }
+            }
+        }
+    }
+};
+
+module.exports = swaggerSpec;

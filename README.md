@@ -1,101 +1,127 @@
 # Sistem Informasi Penjadwalan Tugas Akhir (SI-Penjadwalan TA)
-**Fokus Implementasi: Autentikasi Login, Registrasi (Mahasiswa & Dosen), & Dashboard Profil Mahasiswa**
+**Rekayasa Sistem Informasi — Universitas Sebelas Maret**
 
-Sistem ini dibangun dengan **Clean Architecture (Route → Controller → Service → Repository)** dan terhubung langsung ke basis data **Microsoft SQL Server (`PenjadwalanTA`)** menggunakan driver `mssql` dan Stored Procedure atomik.
+Proyek ini merupakan implementasi penuh sistem autentikasi dan registrasi terintegrasi dengan basis data Microsoft SQL Server sesuai panduan **Technical Specification Document (TSD)** dan kaidah **Clean Architecture**.
 
 ---
 
-## 📁 Struktur Direktori Bersih
+## 📁 Struktur Direktori Proyek
+
+Folder utama: `C:\PROJEK_RSI_PENJADWALAN\`
 
 ```
 C:\PROJEK_RSI_PENJADWALAN\
-├── database/                          # Skrip Basis Data SQL Server
-│   ├── Database_Penjadwalan_TA.sql   # DDL 14 tabel utama
-│   ├── 01_audit_log_and_triggers.sql # Log_audit, Trigger append-only, Trigger audit, SP
-│   └── 03_seed_data.sql              # Akun awal demo (Mahasiswa & Dosen)
-├── backend/                           # RESTful API (Node.js + Express)
-│   ├── .env                           # Konfigurasi koneksi SQL Server (DBeaver), JWT, BCrypt
+├── database/                          # Skrip DDL, Trigger, Stored Procedure, dan Seed
+│   ├── Database_Penjadwalan_TA.sql   # Skrip DDL 14 tabel utama
+│   ├── 01_audit_log_and_triggers.sql # Tabel Log_audit, Trigger append-only, Trigger audit, dan SP
+│   └── 03_seed_data.sql              # Data akun awal demo (Admin, Dosen, Mahasiswa)
+├── backend/                           # RESTful API (Node.js, Express, mssql/msnodesqlv8)
+│   ├── .env                           # Konfigurasi port, DB connection, JWT, bcrypt
 │   ├── .env.example
 │   ├── package.json
-│   ├── server.js                      # Entry point Express API (/api/v1/...)
+│   ├── server.js                      # Entry point Express server
 │   └── src/
-│       ├── config/                    # database.js & jwt.js
-│       ├── controllers/               # auth.controller.js
-│       ├── middlewares/               # auth.middleware.js, validate.middleware.js, rbac.middleware.js, error.middleware.js
-│       ├── repositories/              # auth.repository.js (Parameterized SQL & Stored Procedures)
-│       ├── routes/                    # auth.routes.js & index.js
-│       ├── services/                  # auth.service.js (Pure Business Logic)
-│       ├── utils/                     # response.js (JSON Envelope baku)
-│       └── validators/                # auth.validator.js (Zod Schema)
+│       ├── config/                    # Koneksi database & konfigurasi JWT
+│       ├── controllers/               # Controller (HTTP Request/Response Handler)
+│       ├── middlewares/               # Auth JWT, RBAC Middleware, Zod Validator, Error Handler
+│       ├── repositories/              # Repository (Parameterized SQL & Stored Procedure Execution)
+│       ├── routes/                    # Definisi rute RESTful API (/api/v1/...)
+│       ├── services/                  # Business Logic Layer (Clean Architecture)
+│       ├── utils/                     # Format JSON Envelope standar
+│       └── validators/                # Validasi skema Zod
 └── frontend/                          # React 19 + Vite + Tailwind CSS
     ├── .env                           # VITE_API_BASE_URL
-    ├── .env.example
     ├── package.json
-    ├── vite.config.js                 # Proxy konfigurasi ke port 3000
+    ├── vite.config.js                 # Proxy konfigurasi ke backend
     ├── index.html
     └── src/
-        ├── api/                       # auth.js (API client & token storage)
-        ├── components/                # Button, FormControls, icons, RegisterLayout, StatusMessage, RouteGuards
-        │   └── mahasiswa/             # MahasiswaProfil.jsx, MahasiswaSidebar.jsx, MahasiswaTopbar.jsx
-        ├── hooks/                     # useRegisterForm.js, useFormState.js
+        ├── api/                       # API fetch wrapper & auth service
+        ├── components/                # Reusable UI components
+        ├── hooks/                     # Custom hooks untuk form state & submit
         ├── lib/                       # Form validators
-        └── pages/                     # Login.jsx, RegisterMahasiswa.jsx, RegisterDosen.jsx, Dashboard.jsx
+        └── pages/                     # Login, Register Mahasiswa, Register Dosen, Dashboard
 ```
 
 ---
 
-## 🎯 Fitur & Fungsionalitas yang Aktif
+## 🔐 Kepatuhan Arsitektur & Keamanan (Sesuai TSD)
 
-1. **Dashboard Login (`/`)**:
-   - Autentikasi email dan kata sandi untuk akun Mahasiswa dan Dosen.
-   - Pengecekan keamanan kata sandi menggunakan **bcrypt (cost factor = 12)**.
-   - Mengeluarkan token **JWT Bearer Token** (masa aktif 24 jam).
-   - Pengalihan langsung ke **Dashboard Mahasiswa (`/dashboard`)** setelah login sukses.
-   - Tautan navigasi cepat ke **Daftar Mahasiswa** dan **Daftar Dosen**.
+1. **Jalur Akses & Clean Code (AC-01 & AC-02):**
+   - Frontend tidak pernah mengakses basis data secara langsung, melainkan melalui REST API (`/api/v1/...`).
+   - Logika bisnis dipusatkan secara ketat pada **Service class** (`src/services/auth.service.js`), bukan pada Controller atau Model (`Route -> Controller -> Service -> Repository`).
+2. **Format Standar Respons API (AC-03):**
+   - Seluruh respons API dibungkus dalam format standar JSON Envelope:
+     `{ "status": "success" | "error", "data": ..., "message": "...", "errors": [...] }`
+3. **Spesifikasi Keamanan Kata Sandi (AC-05):**
+   - Enkripsi kata sandi menggunakan **bcrypt dengan cost factor = 12**.
+   - Plaintext kata sandi tidak pernah disimpan dalam basis data.
+4. **Pencegahan SQL Injection (AC-10):**
+   - Seluruh kueri basis data menggunakan **parameterized query** (`request.input(...)`) atau eksekusi Stored Procedure.
+5. **Autentikasi & RBAC (AC-04 & Bagian 6):**
+   - Token **JWT Bearer** (HS256, masa berlaku 24 jam) digunakan untuk setiap rute terproteksi.
+   - Hak akses 3 peran (**SuperAdmin**, **Admin**, **User**) ditegakkan di level endpoint API melalui middleware `requireRole(...)`.
+6. **Sistem Audit Log Ketat Berbasis Trigger (AC-09 & Bagian 5.4):**
+   - Tabel `Log_audit` bersifat **append-only** yang dijaga oleh trigger `trg_audit_log_append_only` (menolak setiap `UPDATE` dan `DELETE`).
+   - Perubahan data pada tabel `Mahasiswa`, `Dosen`, dan `Admin_Dosen_TA` otomatis direkam ke `Log_audit` oleh Database Triggers:
+     - `trg_audit_mahasiswa` (`USER_CREATED`, `USER_UPDATED`, `ROLE_CHANGED`)
+     - `trg_audit_dosen` (`DOSEN_CREATED`, `DOSEN_UPDATED`, `ROLE_CHANGED`)
+     - `trg_audit_admin` (`ADMIN_CREATED`, `ADMIN_UPDATED`)
+   - Riwayat login berhasil dan gagal dicatat secara presisi melalui Stored Procedure `sp_catat_login_audit`.
+7. **Paginasi Standar (Bagian 7.2):**
+   - Seluruh endpoint list (seperti `/api/v1/admin/audit-logs`, `/api/v1/dosen`, `/api/v1/mahasiswa`) menerapkan paginasi default 15 dan maksimal 100 item.
 
-2. **Dashboard Registrasi Mahasiswa (`/register/mahasiswa`)**:
-   - Field input: **NIM**, **Nama Lengkap**, **Email**, **Kata Sandi**, **Program Studi (Prodi)**, **Tahun Masuk**, dan **Judul Penelitian/Skripsi**.
-   - Validasi data input menggunakan Zod schema.
-   - Penyimpanan data secara atomik ke basis data melalui Stored Procedure `sp_registrasi_mahasiswa`.
-   - Otomatis mencatat riwayat ke tabel `Log_audit` via Database Trigger.
+---
 
-3. **Dashboard Registrasi Dosen (`/register/dosen`)**:
-   - Field input: **Nama Lengkap**, **NIP**, **Email**, **Kata Sandi**, dan **Bidang Kepakaran**.
-   - Penyimpanan atomik ke tabel `Dosen` dan `Dosen_Kepakaran` melalui Stored Procedure `sp_registrasi_dosen`.
-   - Otomatis mencatat riwayat ke tabel `Log_audit` via Database Trigger.
+## 🗄️ Pemetaan Dampak API ke Basis Data (DB Impact Mapping)
 
-4. **Dashboard Mahasiswa (`/dashboard`)**:
-   - **Hanya menampilkan Dashboard Profil**: Menampilkan data profil akademik mahasiswa (Nama Lengkap, NIM, Email, Program Studi, Tahun Masuk/Angkatan, dan Judul Penelitian/Skripsi) yang diambil langsung dari database SQL Server.
-   - **Menu Sidebar Lain Dinonaktifkan**: Menu *Upload Berkas*, *Jadwal TA*, *Rekognisi*, *Dosen Pembimbing*, dan *Pesan* dikunci/dinonaktifkan sesuai spesifikasi dan tidak menampilkan dashboard lain.
-   - **Tombol Keluar Akun (Logout)**: Menghapus token autentikasi dan mengembalikan pengguna ke halaman Login.
-   - **Bebas Notifikasi RBAC**: Tidak ada pop-up atau layar peringatan pembatasan RBAC yang mengganggu antarmuka pengguna.
+| Endpoint | Method | Role | Tabel Terpengaruh | Stored Procedure | Triggers Terpicu | Keterangan |
+|---|---|---|---|---|---|---|
+| `/api/v1/auth/login` | POST | Public | `Mahasiswa`, `Dosen`, `Admin_Dosen_TA` (R), `Log_audit` (C) | `sp_catat_login_audit` | — | Autentikasi lintas peran & pencatatan log audit |
+| `/api/v1/auth/register/mahasiswa` | POST | Public | `Mahasiswa` (C), `Log_audit` (C) | `sp_registrasi_mahasiswa` | `trg_audit_mahasiswa` | Registrasi akun mahasiswa baru (atomik) |
+| `/api/v1/auth/register/dosen` | POST | Public | `Dosen` (C), `Dosen_Kepakaran` (C), `Log_audit` (C) | `sp_registrasi_dosen` | `trg_audit_dosen` | Registrasi akun dosen & kepakaran baru |
+| `/api/v1/auth/me` | GET | All | `Mahasiswa` / `Dosen` / `Admin_Dosen_TA` (R) | — | — | Ambil data profil pengguna yang sedang login |
+| `/api/v1/auth/logout` | POST | All | `Log_audit` (C) | `sp_catat_login_audit` | — | Logout pengguna & pencatatan audit log |
+| `/api/v1/admin/audit-logs` | GET | SuperAdmin | `Log_audit` (R) | — | — | Riwayat audit log sistem berpaginasi |
+| `/api/v1/dosen` | GET | All | `Dosen` (R), `Dosen_Kepakaran` (R) | — | — | Daftar dosen & kepakaran (paginated) |
+| `/api/v1/mahasiswa` | GET | SuperAdmin, Admin | `Mahasiswa` (R) | — | — | Daftar mahasiswa terdaftar (paginated) |
 
 ---
 
 ## 👥 Akun Demo untuk Pengujian
 
-Kata sandi untuk semua akun demo: **`Password123!`**
+Semua akun default memiliki kata sandi: **`Password123!`**
 
-| Nama Pengguna | Email | NIM / NIP | Peran |
-|---|---|---|---|
-| M. Sabiq Badrul Munir | `sabiq@student.uns.ac.id` | L0225036 | Mahasiswa |
-| Rafa Khrisna Daneshwara | `rafa@student.uns.ac.id` | M0521088 | Mahasiswa |
-| Dr. Budi Santoso, M.Kom. | `budi.santoso@staff.uns.ac.id` | 198005152005011002 | Dosen |
+| Peran Sistem | Level RBAC | Email | Kata Sandi | Deskripsi |
+|---|---|---|---|---|
+| **Admin Divisi TA** | SuperAdmin | `admin.ta@uns.ac.id` | `Password123!` | Akses menu Jadwal, Input Nilai, List Dosen, Audit Log |
+| **Dosen** | Admin | `budi.santoso@staff.uns.ac.id` | `Password123!` | Akses Jadwal TA Dosen, Reschedule, Tabel 1 & Tabel 2 Bimbingan |
+| **Mahasiswa** | User | `rafa@student.uns.ac.id` | `Password123!` | Akses Profil, Jadwal Sempro & Sidang, Upload Berkas, Dosen Pembimbing |
+| **Mahasiswa** | User | `sabiq@student.uns.ac.id` | `Password123!` | Akun mahasiswa Sabiq Badrul Munir |
 
 ---
 
-## 🚀 Cara Menjalankan
+## 🚀 Panduan Menjalankan Sistem
 
-### Backend:
+### 1. Menjalankan Backend
+Buka terminal baru pada direktori backend:
 ```powershell
 cd C:\PROJEK_RSI_PENJADWALAN\backend
 npm start
 ```
-*API aktif di `http://localhost:3000/api/v1`*
+*Backend API akan aktif di `http://localhost:3000/api/v1`*
 
-### Frontend:
+### 2. Menjalankan Frontend
+Buka terminal baru pada direktori frontend:
 ```powershell
 cd C:\PROJEK_RSI_PENJADWALAN\frontend
 npm run dev
 ```
-*Website aktif di `http://localhost:5173`*
+*Frontend React akan aktif di `http://localhost:5173`*
+
+### 3. Alur Pengujian Fitur:
+1. Buka browser ke `http://localhost:5173`.
+2. Lakukan login dengan salah satu akun demo di atas (misal `admin.ta@uns.ac.id` atau `rafa@student.uns.ac.id`).
+3. Anda akan langsung dialihkan ke Dashboard dengan tampilan menu dan data profil sesuai peran pengguna.
+4. Coba registrasi akun Mahasiswa baru di menu **Register** (`/register/mahasiswa`).
+5. Coba registrasi akun Dosen baru di menu **Register Dosen** (`/register/dosen`).
+6. Masuk sebagai Admin Divisi TA dan lihat tab **Riwayat Audit Log** untuk melihat seluruh pencatatan login dan registrasi yang dibuat secara otomatis oleh database triggers.

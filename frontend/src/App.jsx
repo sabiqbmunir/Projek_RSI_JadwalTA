@@ -3,53 +3,22 @@ import Login from "./pages/Login.jsx";
 import RegisterMahasiswa from "./pages/RegisterMahasiswa.jsx";
 import RegisterDosen from "./pages/RegisterDosen.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
-import { PublicRouteGuard, ProtectedRouteGuard } from "./components/RouteGuards.jsx";
+import NotFound from "./pages/NotFound.jsx";
+import ForgotPassword from "./pages/ForgotPassword.jsx";
 
 export default function App() {
   return (
     <Routes>
-      {/* 1. Halaman Login (Publik) */}
-      <Route
-        path="/"
-        element={
-          <PublicRouteGuard>
-            <Login />
-          </PublicRouteGuard>
-        }
-      />
+      <Route path="/" element={<Login />} />
       <Route path="/login" element={<Navigate to="/" replace />} />
 
-      {/* 2. Halaman Registrasi (Publik) */}
       <Route path="/register" element={<Navigate to="/register/mahasiswa" replace />} />
-      <Route
-        path="/register/mahasiswa"
-        element={
-          <PublicRouteGuard>
-            <RegisterMahasiswa />
-          </PublicRouteGuard>
-        }
-      />
-      <Route
-        path="/register/dosen"
-        element={
-          <PublicRouteGuard>
-            <RegisterDosen />
-          </PublicRouteGuard>
-        }
-      />
+      <Route path="/register/mahasiswa" element={<RegisterMahasiswa />} />
+      <Route path="/register/dosen" element={<RegisterDosen />} />
 
-      {/* 3. Dashboard Mahasiswa (Terproteksi Login) */}
-      <Route
-        path="/dashboard"
-        element={
-          <ProtectedRouteGuard>
-            <Dashboard />
-          </ProtectedRouteGuard>
-        }
-      />
-
-      {/* Fallback ke halaman utama */}
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route path="/dashboard" element={<Dashboard />} />
+      <Route path="/lupa-password" element={<ForgotPassword />} />
+      <Route path="*" element={<NotFound />} />
     </Routes>
   );
 }

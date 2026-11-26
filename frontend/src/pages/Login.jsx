@@ -114,6 +114,9 @@ export default function Login() {
             <div>
               <div className="mb-2 flex items-center justify-between">
                 <label htmlFor="password" className={labelClass}>Kata Sandi</label>
+                <Link to="/lupa-password" className="text-xs font-medium text-sky-600 transition hover:text-sky-700 hover:underline">
+                  Lupa Password?
+                </Link>
               </div>
               <LoginInput 
                 type="password" 

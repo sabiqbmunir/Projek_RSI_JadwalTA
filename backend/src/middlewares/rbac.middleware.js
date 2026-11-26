@@ -1,7 +1,10 @@
 const { errorResponse } = require('../utils/response');
 
 /**
- * Normalisasi peran pengguna ke standar sistem
+ * Normalisasi nama role sistem ke 3 level RBAC utama:
+ * 1. SuperAdmin (Admin Divisi TA / Admin_Dosen_TA)
+ * 2. Admin (Dosen)
+ * 3. User (Mahasiswa)
  */
 function normalizeRole(role) {
     if (!role) return '';
@@ -13,7 +16,8 @@ function normalizeRole(role) {
 }
 
 /**
- * Middleware untuk verifikasi role jika diperlukan
+ * Middleware untuk membatasi akses endpoint berdasarkan peran pengguna.
+ * @param {string[]|string} allowedRoles Daftar peran yang diizinkan (e.g. ['SuperAdmin', 'Admin'])
  */
 function requireRole(allowedRoles) {
     const rolesArray = Array.isArray(allowedRoles) ? allowedRoles : [allowedRoles];
@@ -21,19 +25,20 @@ function requireRole(allowedRoles) {
 
     return (req, res, next) => {
         if (!req.user || !req.user.role) {
-            return errorResponse(res, 'Anda harus login untuk mengakses endpoint ini', [], 401, 'ERR-AUTH-01');
+            return errorResponse(res, 'Anda harus login untuk mengakses halaman ini', [], 401, 'ERR-AUTH-01');
         }
 
         const userRole = normalizeRole(req.user.role);
 
+        // SuperAdmin memiliki akses tertinggi jika diperbolehkan
         if (normalizedAllowed.includes(userRole)) {
             return next();
         }
 
         return errorResponse(
             res,
-            'Akses ditolak: Anda tidak memiliki izin untuk resource ini',
-            [`Peran '${userRole}' tidak diizinkan.`],
+            'Anda tidak memiliki izin untuk mengakses resource ini',
+            [`Peran '${userRole}' tidak diizinkan. Peran yang dibutuhkan: ${normalizedAllowed.join(', ')}`],
             403,
             'ERR-AUTH-03'
         );

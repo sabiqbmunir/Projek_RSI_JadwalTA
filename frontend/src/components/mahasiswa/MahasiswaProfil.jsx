@@ -13,6 +13,7 @@ export default function MahasiswaProfil({ currentUser }) {
   const m = {
     nama: currentUser?.nama || "Mahasiswa",
     email: currentUser?.email || "mahasiswa@student.uns.ac.id",
+    peran: currentUser?.peran || currentUser?.role || "User",
     nim: currentUser?.nim || "-",
     prodi: currentUser?.prodi || "S1 Informatika",
     angkatan: currentUser?.tahun_masuk || "2025",
@@ -38,13 +39,13 @@ export default function MahasiswaProfil({ currentUser }) {
           <div>
             <h2 className="text-2xl font-bold tracking-tight text-slate-900">{m.nama}</h2>
             <p className="text-[15px] text-[#8a9bb0]">{m.email}</p>
-            <span className="mt-1 inline-block rounded-md bg-emerald-50 border border-emerald-200 px-3 py-0.5 text-xs font-semibold text-emerald-700">
-              Mahasiswa Aktif
+            <span className="mt-1 inline-block rounded-md bg-sky-100 px-3 py-1 text-xs font-semibold text-sky-700">
+              Peran: {m.peran}
             </span>
           </div>
         </div>
 
-        {/* Detail Akademik Hasil Registrasi */}
+        {/* Detail Akademik */}
         <div className="mt-8 grid gap-5 md:grid-cols-2">
           <InfoBox label="NIM (Nomor Induk Mahasiswa)" value={m.nim} />
           <InfoBox label="Program Studi" value={m.prodi} />

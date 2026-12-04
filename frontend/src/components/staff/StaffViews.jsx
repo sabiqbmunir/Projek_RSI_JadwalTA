@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Calendar, Check, ChevronLeft, ChevronRight, Filter, Plus, RefreshCw, RotateCcw, Search, Sparkles, X } from "lucide-react";
+import { Calendar, Check, ChevronLeft, ChevronRight, Filter, Plus, RefreshCw, RotateCcw, Search, X } from "lucide-react";
 import { authApi } from "../../api/auth.js";
 import { DokumenListTable, PdfPreviewModal, useDocumentViewer } from "../DokumenShared.jsx";
 
@@ -61,7 +61,6 @@ export function AdminJadwalView({
                 onClick={onOpenGenerateModal}
                 className="inline-flex items-center gap-2 rounded-xl bg-[#0ea5e9] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600"
               >
-                <Sparkles size={14} />
                 <span>Generate Jadwal Otomatis</span>
               </button>
             )}

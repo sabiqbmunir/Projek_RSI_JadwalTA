@@ -247,7 +247,11 @@ export default function StaffDashboard({
           />
         );
       case "dokumen_mahasiswa":
-        return <StaffDokumenView isRoleAdminTA={isRoleAdminTA} onNotify={onNotify} />;
+        return isRoleAdminTA ? (
+          <StaffDokumenView isRoleAdminTA={isRoleAdminTA} onNotify={onNotify} />
+        ) : (
+          <StaffProfil currentUser={currentUser} isRoleAdminTA={isRoleAdminTA} />
+        );
       case "pesan":
         return (
           <MahasiswaPesan

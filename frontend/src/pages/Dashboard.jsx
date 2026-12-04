@@ -5,9 +5,11 @@ import MahasiswaDashboard from "../components/mahasiswa/MahasiswaDashboard.jsx";
 import StaffDashboard from "../components/staff/StaffDashboard.jsx";
 
 const INITIAL_NILAI_LIST = [
-  { nim: "M0521088", nama: "Rafa Khrisna Daneshwara", sempro: "85.5", semhas: "88.0", sidang_akhir: "90.0" },
-  { nim: "L0225036", nama: "M. Sabiq Badrul Munir", sempro: "88.0", semhas: "", sidang_akhir: "" },
-  { nim: "L0225999", nama: "Budi Mahasiswa Baru", sempro: "", semhas: "", sidang_akhir: "" },
+  { nim: "M0521088", nama: "Rafa Khrisna Daneshwara", sempro: "86.5", semhas: "88.0", sidang_akhir: "89.6" },
+  { nim: "L0225036", nama: "M. Sabiq Badrul Munir", sempro: "86.2", semhas: "", sidang_akhir: "" },
+  { nim: "M0522014", nama: "Alya Putri Maharani", sempro: "84.0", semhas: "", sidang_akhir: "" },
+  { nim: "L0224019", nama: "Dimas Pratama Putra", sempro: "", semhas: "", sidang_akhir: "" },
+  { nim: "M0523007", nama: "Nadia Kusuma Dewi", sempro: "", semhas: "", sidang_akhir: "" },
 ];
 
 const INITIAL_AUDIT_FILTERS = {

@@ -160,7 +160,6 @@ export default function StaffSidebar({
           <>
             {renderMenuItem("jadwal_ta_dosen", "Jadwal TA", CalendarDays)}
             {renderMenuItem("mahasiswa_bimbingan", "Mahasiswa Bimbingan", Users)}
-            {renderMenuItem("dokumen_mahasiswa", "Berkas Mahasiswa", FolderOpen)}
             {renderMenuItem("input_nilai", "Input Nilai", Award)}
           </>
         )}

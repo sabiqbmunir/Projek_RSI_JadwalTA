@@ -218,6 +218,12 @@ export function DokumenListTable({
   const [confirmId, setConfirmId] = useState(null);
   const hasStatusCol = showStatus || Boolean(onUpdateStatus);
   const totalCols = 4 + (showStudent ? 1 : 0) + (showSidangMeta ? 1 : 0) + (hasStatusCol ? 1 : 0);
+  const minTableWidth =
+    showStudent && hasStatusCol
+      ? "min-w-[980px]"
+      : hasStatusCol || showStudent
+      ? "min-w-[820px]"
+      : "min-w-[700px]";
 
   return (
     <section className="card-shadow overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
@@ -227,16 +233,16 @@ export function DokumenListTable({
       </div>
 
       <div className="overflow-x-auto">
-        <table className={`w-full ${hasStatusCol ? "min-w-[840px]" : "min-w-[720px]"} text-left text-xs`}>
+        <table className={`w-full ${minTableWidth} text-left text-xs`}>
           <thead className="border-b border-slate-200 bg-slate-50/80 font-bold uppercase tracking-wider text-slate-600">
             <tr>
-              <th className="px-6 py-3.5">Nama File</th>
-              {showStudent && <th className="px-4 py-3.5">Mahasiswa</th>}
-              {showSidangMeta && <th className="px-4 py-3.5">Kategori</th>}
-              <th className="px-4 py-3.5">Format &amp; Ukuran</th>
-              <th className="px-4 py-3.5">Tanggal Upload</th>
-              {hasStatusCol && <th className="px-4 py-3.5 text-center">Status</th>}
-              <th className="px-6 py-3.5 text-right">Aksi</th>
+              <th className="min-w-[220px] px-5 py-3.5">Nama File</th>
+              {showStudent && <th className="min-w-[140px] px-3 py-3.5">Mahasiswa</th>}
+              {showSidangMeta && <th className="min-w-[140px] px-3 py-3.5">Kategori</th>}
+              <th className="px-3 py-3.5 whitespace-nowrap">Format &amp; Ukuran</th>
+              <th className="px-3 py-3.5 whitespace-nowrap">Tanggal Upload</th>
+              {hasStatusCol && <th className="px-3 py-3.5 text-center whitespace-nowrap">Status</th>}
+              <th className="px-5 py-3.5 text-right whitespace-nowrap">Aksi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-slate-700">
@@ -267,12 +273,12 @@ export function DokumenListTable({
 
                 return (
                   <tr key={docId} className="transition-colors hover:bg-slate-50/60">
-                    <td className="px-6 py-3.5">
-                      <div className="flex items-start gap-2.5">
+                    <td className="px-5 py-3.5 align-top">
+                      <div className="flex min-w-[220px] max-w-[280px] items-start gap-2.5">
                         <FileText size={16} className="mt-0.5 shrink-0 text-sky-600" />
-                        <div className="min-w-0">
-                          <p className="font-semibold text-slate-900 break-all">{doc.nama_file}</p>
-                          <p className="mt-0.5 font-mono text-[10px] text-slate-400 break-all">
+                        <div className="min-w-0 flex-1">
+                          <p className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{doc.nama_file}</p>
+                          <p className="mt-0.5 font-mono text-[10px] text-slate-400 [overflow-wrap:anywhere]">
                             {doc.lokasi_file}
                           </p>
                           {!isAvailable && (
@@ -284,13 +290,13 @@ export function DokumenListTable({
                       </div>
                     </td>
                     {showStudent && (
-                      <td className="px-4 py-3.5">
+                      <td className="min-w-[140px] px-3 py-3.5 align-top">
                         <p className="font-semibold text-slate-900">{doc.nama_mahasiswa || "-"}</p>
                         <p className="font-mono text-[11px] text-slate-500">{doc.nim}</p>
                       </td>
                     )}
                     {showSidangMeta && (
-                      <td className="px-4 py-3.5">
+                      <td className="min-w-[140px] px-3 py-3.5 align-top">
                         <span className="inline-block rounded-md bg-sky-50 px-2 py-0.5 font-semibold text-sky-800 border border-sky-200">
                           {doc.jenis_sidang}
                         </span>
@@ -311,17 +317,17 @@ export function DokumenListTable({
                         )}
                       </td>
                     )}
-                    <td className="px-4 py-3.5 whitespace-nowrap">
+                    <td className="px-3 py-3.5 align-top whitespace-nowrap">
                       <span className="rounded bg-slate-100 px-2 py-0.5 font-mono font-bold uppercase text-slate-700">
                         {extLower || "-"}
                       </span>
                       <span className="ml-2 text-slate-500">{formatDocSize(doc.ukuran_file)}</span>
                     </td>
-                    <td className="px-4 py-3.5 whitespace-nowrap text-slate-500">
+                    <td className="px-3 py-3.5 align-top whitespace-nowrap text-slate-500">
                       {formatUploadDate(doc.tanggal_upload)}
                     </td>
                     {hasStatusCol && (
-                      <td className="px-4 py-3.5 text-center whitespace-nowrap">
+                      <td className="px-3 py-3.5 align-top text-center whitespace-nowrap">
                         <div className="flex flex-col items-center gap-1.5">
                           <span
                             className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
@@ -376,7 +382,7 @@ export function DokumenListTable({
                         </div>
                       </td>
                     )}
-                    <td className="px-6 py-3.5 text-right whitespace-nowrap">
+                    <td className="px-5 py-3.5 align-top text-right whitespace-nowrap">
                       <div className="inline-flex items-center justify-end gap-1.5">
                         {isPdf && (
                           <button

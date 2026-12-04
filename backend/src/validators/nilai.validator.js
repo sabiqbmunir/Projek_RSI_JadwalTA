@@ -1,0 +1,71 @@
+const { z } = require('zod');
+const { JENIS_SIDANG_VALID, normalizeJenisSidang } = require('./dokumen.validator');
+
+/**
+ * Menormalkan keputusan lulus/tidak lulus dari frontend atau API caller.
+ */
+function normalizeKeputusan(val) {
+    if (typeof val !== 'string') return val;
+    const compact = val.trim().toLowerCase().replace(/[\s_-]+/g, ' ');
+    if (compact === 'lulus' || compact === 'lulus sidang sempro' || compact === 'lulus sidang akhir') {
+        return 'lulus';
+    }
+    if (
+        compact === 'tidak lulus' ||
+        compact === 'tidak lulus sidang sempro' ||
+        compact === 'tidak lulus sidang akhir'
+    ) {
+        return 'tidak_lulus';
+    }
+    return val;
+}
+
+const getRekapNilaiQuerySchema = z.object({
+    jenis_sidang: z
+        .preprocess(
+            normalizeJenisSidang,
+            z.enum(JENIS_SIDANG_VALID, {
+                invalid_type_error: 'Filter jenis sidang harus berupa Sempro atau Sidang TA'
+            })
+        )
+        .optional(),
+    q: z.string().trim().max(100).optional(),
+    prodi: z.string().trim().max(500).optional(),
+    angkatan: z.string().trim().max(200).optional(),
+    status: z.string().trim().max(500).optional(),
+    status_berkas: z.string().trim().max(200).optional(),
+    dosen: z.string().trim().max(25).optional(),
+    page: z.coerce.number().int().min(1).default(1),
+    per_page: z.coerce.number().int().min(1).max(100).default(10)
+});
+
+const nimParamSchema = z.object({
+    nim: z
+        .string({ required_error: 'NIM mahasiswa wajib diisi' })
+        .trim()
+        .min(1, { message: 'NIM mahasiswa wajib diisi' })
+        .max(15, { message: 'NIM mahasiswa maksimal 15 karakter' })
+});
+
+const updateStatusSidangBodySchema = z.object({
+    jenis_sidang: z.preprocess(
+        normalizeJenisSidang,
+        z.enum(JENIS_SIDANG_VALID, {
+            required_error: 'Jenis sidang wajib diisi (Sempro atau Sidang TA)',
+            invalid_type_error: 'Jenis sidang harus berupa Sempro atau Sidang TA'
+        })
+    ),
+    keputusan: z.preprocess(
+        normalizeKeputusan,
+        z.enum(['lulus', 'tidak_lulus'], {
+            required_error: 'Keputusan kelulusan wajib diisi (lulus atau tidak_lulus)',
+            invalid_type_error: 'Keputusan hanya boleh bernilai lulus atau tidak lulus'
+        })
+    )
+});
+
+module.exports = {
+    getRekapNilaiQuerySchema,
+    nimParamSchema,
+    updateStatusSidangBodySchema
+};

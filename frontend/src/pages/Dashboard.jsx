@@ -52,6 +52,11 @@ export default function Dashboard() {
   const [approvedStudents, setApprovedStudents] = useState([]);
   const [approvingNim, setApprovingNim] = useState(null);
   const [nilaiList, setNilaiList] = useState(INITIAL_NILAI_LIST);
+  const [jadwalList, setJadwalList] = useState([]);
+  const [jadwalLoading, setJadwalLoading] = useState(false);
+  const [generateModalOpen, setGenerateModalOpen] = useState(false);
+  const [generatingJadwal, setGeneratingJadwal] = useState(false);
+  const [generateResult, setGenerateResult] = useState(null);
   const [rescheduleModal, setRescheduleModal] = useState({
     open: false,
     jadwalId: null,
@@ -141,6 +146,18 @@ export default function Dashboard() {
     }
   }, []);
 
+  const refreshJadwal = useCallback(async (opts = {}) => {
+    setJadwalLoading(true);
+    try {
+      const res = await authApi.getJadwalList(opts);
+      if (Array.isArray(res?.data)) setJadwalList(res.data);
+    } catch {
+      // Abaikan bila gagal sementara
+    } finally {
+      setJadwalLoading(false);
+    }
+  }, []);
+
   const refreshMessages = useCallback(async () => {
     try {
       const [msgRes, contactRes] = await Promise.all([
@@ -188,7 +205,8 @@ export default function Dashboard() {
     }
 
     refreshDosenList();
-  }, [fetchAuditLogs, navigate, refreshDosenBimbingan, refreshDosenList, refreshMessages, refreshMyBimbingan, refreshProfile]);
+    refreshJadwal({ mine: isDosen });
+  }, [fetchAuditLogs, navigate, refreshDosenBimbingan, refreshDosenList, refreshJadwal, refreshMessages, refreshMyBimbingan, refreshProfile]);
 
   const handleLogout = async () => {
     try {
@@ -222,6 +240,24 @@ export default function Dashboard() {
     } catch (err) {
       notify(err.message || "Gagal menambahkan dosen.");
     }
+  };
+
+  const handleAddDosenKepakaran = async (nip, kepakaran) => {
+    const res = await authApi.addDosenKepakaran(nip, kepakaran);
+    if (res?.data?.nip) {
+      setDosenList((prev) =>
+        prev.map((d) =>
+          d.nip === res.data.nip ? { ...d, kepakaran: res.data.kepakaran } : d
+        )
+      );
+    }
+    await refreshDosenList();
+    if (nip === currentUser?.nip) {
+      refreshProfile(currentUser);
+    }
+    fetchAuditLogs(auditFilters, false);
+    notify(res?.message || "Bidang kepakaran dosen berhasil ditambahkan!");
+    return res;
   };
 
   const refreshDosenAndBimbingan = useCallback(() => {
@@ -335,6 +371,24 @@ export default function Dashboard() {
     }
   };
 
+  const handleGenerateJadwal = async (payload) => {
+    if (generatingJadwal) return;
+    setGeneratingJadwal(true);
+    try {
+      const res = await authApi.generateJadwal(payload);
+      setGenerateResult(res?.data || null);
+      if (!payload?.dryRun) {
+        await refreshJadwal();
+        fetchAuditLogs(auditFilters, false);
+      }
+      notify(res?.message || "Penjadwalan otomatis selesai diproses.");
+    } catch (err) {
+      notify(err.message || "Gagal menjalankan penjadwalan otomatis.");
+    } finally {
+      setGeneratingJadwal(false);
+    }
+  };
+
   if (!currentUser) return null;
 
   const displayRole = (currentUser.peran || currentUser.role || "").toLowerCase();
@@ -364,6 +418,9 @@ export default function Dashboard() {
         onMarkMessageRead={handleMarkMessageRead}
         onRefreshMessages={refreshMessages}
         onRefreshDosen={refreshDosenAndBimbingan}
+        jadwalList={jadwalList}
+        jadwalLoading={jadwalLoading}
+        onRefreshJadwal={() => refreshJadwal()}
       />
     );
   }
@@ -375,6 +432,7 @@ export default function Dashboard() {
       isRoleDosen={isRoleDosen}
       handleLogout={handleLogout}
       actionNotice={actionNotice}
+      onNotify={notify}
       dosenList={dosenList}
       auditLogs={auditLogs}
       auditMeta={auditMeta}
@@ -410,6 +468,16 @@ export default function Dashboard() {
       onMarkMessageRead={handleMarkMessageRead}
       onRefreshMessages={refreshMessages}
       onRefreshDosen={refreshDosenList}
+      onAddDosenKepakaran={handleAddDosenKepakaran}
+      jadwalList={jadwalList}
+      jadwalLoading={jadwalLoading}
+      onRefreshJadwal={() => refreshJadwal({ mine: isRoleDosen })}
+      generateModalOpen={generateModalOpen}
+      setGenerateModalOpen={setGenerateModalOpen}
+      generatingJadwal={generatingJadwal}
+      generateResult={generateResult}
+      setGenerateResult={setGenerateResult}
+      onGenerateJadwal={handleGenerateJadwal}
     />
   );
 }

@@ -32,6 +32,10 @@ async function getPool() {
                 activeSql = sql;
                 return pool;
             } catch (err) {
+                if (!process.env.DB_CONNECTION_STRING) {
+                    console.error('Koneksi SQL Server gagal:', err.message);
+                    throw err;
+                }
                 console.warn('Koneksi via SQL Auth gagal, mencoba fallback ke Windows Auth...', err.message);
             }
         }

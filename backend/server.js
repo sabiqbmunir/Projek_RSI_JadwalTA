@@ -10,8 +10,10 @@ dotenv.config();
 const { getPool } = require('./src/config/database');
 const swaggerSpec = require('./src/config/swagger');
 const routes = require('./src/routes');
+const jadwalRoutes = require('./src/routes/jadwal.routes');
 const { errorHandler } = require('./src/middlewares/error.middleware');
 const { errorResponse } = require('./src/utils/response');
+const { ensureUploadDirectories } = require('./src/utils/fileStorage');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -64,8 +66,9 @@ app.use(
 );
 app.get('/api/v1/docs', (req, res) => res.redirect('/api-docs'));
 
-// 6. Mount API Routes with /api/v1 prefix
+// 6. Mount API Routes with /api/v1 prefix (+ alias /api/jadwal)
 app.use('/api/v1', routes);
+app.use('/api/jadwal', jadwalRoutes);
 
 // 6. Handle 404 Not Found
 app.use((req, res) => {
@@ -78,6 +81,7 @@ app.use(errorHandler);
 // 8. Server Boot & Database Connection
 async function startServer() {
     try {
+        await ensureUploadDirectories();
         console.log('Menginisialisasi koneksi ke basis data SQL Server...');
         await getPool();
         console.log('Basis data terhubung.');

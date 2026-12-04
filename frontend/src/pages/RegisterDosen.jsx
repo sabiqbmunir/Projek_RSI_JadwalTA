@@ -5,16 +5,7 @@ import { Field, PasswordInput, SelectInput, TextInput } from "../components/Form
 import { NumberIcon } from "../components/icons.jsx";
 import { useRegisterForm } from "../hooks/useRegisterForm.js";
 import { digitsOnly } from "../lib/validators.js";
-
-const KEPAKARAN_OPTIONS = [
-  "Cyber Security",
-  "Rekayasa Perangkat Lunak",
-  "Kecerdasan Buatan",
-  "Data Science",
-  "Jaringan Komputer",
-  "Sistem Informasi",
-  "Basis Data"
-];
+import { KEPAKARAN_OPTIONS } from "../data/kepakaran.js";
 
 export default function RegisterDosen() {
   const form = useRegisterForm({

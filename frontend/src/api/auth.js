@@ -30,9 +30,10 @@ export const tokenStorage = {
  */
 export async function apiFetch(endpoint, options = {}) {
     const url = endpoint.startsWith('http') ? endpoint : `${API_BASE_URL}${endpoint}`;
+    const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
 
     const headers = {
-        'Content-Type': 'application/json',
+        ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
         ...options.headers
     };
 
@@ -150,6 +151,13 @@ export const authApi = {
         });
     },
 
+    async addDosenKepakaran(nip, kepakaran) {
+        return await apiFetch(`/dosen/${encodeURIComponent(nip)}/kepakaran`, {
+            method: 'POST',
+            body: JSON.stringify({ kepakaran })
+        });
+    },
+
     async getMahasiswaList(page = 1, per_page = 15) {
         return await apiFetch(`/mahasiswa?page=${page}&per_page=${per_page}`, {
             method: 'GET'
@@ -230,6 +238,146 @@ export const authApi = {
         return await apiFetch('/auth/reset-password/complete', {
             method: 'POST',
             body: JSON.stringify({ token, password })
+        });
+    },
+
+    async getJadwalList({ jenis_sidang = '', mine = false } = {}) {
+        const params = new URLSearchParams();
+        if (jenis_sidang) params.set('jenis_sidang', jenis_sidang);
+        if (mine) params.set('mine', '1');
+        const qs = params.toString();
+        return await apiFetch(`/jadwal${qs ? `?${qs}` : ''}`, {
+            method: 'GET'
+        });
+    },
+
+    async generateJadwal(payload) {
+        return await apiFetch('/jadwal/generate', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+        });
+    },
+
+    async getDokumenPendaftaranList({ jenis_sidang = '', jenis_dokumen = '', nim = '' } = {}) {
+        const params = new URLSearchParams();
+        if (jenis_sidang) params.set('jenis_sidang', jenis_sidang);
+        if (jenis_dokumen) params.set('jenis_dokumen', jenis_dokumen);
+        if (nim) params.set('nim', nim);
+        const qs = params.toString();
+        return await apiFetch(`/dokumen/pendaftaran${qs ? `?${qs}` : ''}`, {
+            method: 'GET'
+        });
+    },
+
+    async uploadDokumenPendaftaran({ file, jenis_sidang, jenis_dokumen }) {
+        const formData = new FormData();
+        formData.append('jenis_sidang', jenis_sidang);
+        formData.append('jenis_dokumen', jenis_dokumen);
+        formData.append('file', file);
+        return await apiFetch('/dokumen/pendaftaran', {
+            method: 'POST',
+            body: formData
+        });
+    },
+
+    async deleteDokumenPendaftaran(idDokumen) {
+        return await apiFetch(`/dokumen/pendaftaran/${encodeURIComponent(idDokumen)}`, {
+            method: 'DELETE'
+        });
+    },
+
+    async updateDokumenPendaftaranStatus(idDokumen, status) {
+        return await apiFetch(`/dokumen/pendaftaran/${encodeURIComponent(idDokumen)}/status`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status })
+        });
+    },
+
+    async getDokumenRekognisiList({ nim = '' } = {}) {
+        const params = new URLSearchParams();
+        if (nim) params.set('nim', nim);
+        const qs = params.toString();
+        return await apiFetch(`/dokumen/rekognisi${qs ? `?${qs}` : ''}`, {
+            method: 'GET'
+        });
+    },
+
+    async uploadDokumenRekognisi({ file }) {
+        const formData = new FormData();
+        formData.append('file', file);
+        return await apiFetch('/dokumen/rekognisi', {
+            method: 'POST',
+            body: formData
+        });
+    },
+
+    async deleteDokumenRekognisi(idRekognisi) {
+        return await apiFetch(`/dokumen/rekognisi/${encodeURIComponent(idRekognisi)}`, {
+            method: 'DELETE'
+        });
+    },
+
+    async updateRekognisiStatus(idRekognisi, status) {
+        return await apiFetch(`/dokumen/rekognisi/${encodeURIComponent(idRekognisi)}/status`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status })
+        });
+    },
+
+    async fetchDokumenFileBlob(kind, id, mode = 'download') {
+        const safeKind = kind === 'rekognisi' ? 'rekognisi' : 'pendaftaran';
+        const url = `${API_BASE_URL}/dokumen/${safeKind}/${encodeURIComponent(id)}/file?mode=${encodeURIComponent(mode)}`;
+        const headers = {};
+        const token = tokenStorage.getToken();
+        if (token) {
+            headers.Authorization = `Bearer ${token}`;
+        }
+
+        const response = await fetch(url, { method: 'GET', headers });
+        if (!response.ok) {
+            const json = await response.json().catch(() => null);
+            const err = new Error(json?.message || `Gagal mengunduh file (status ${response.status})`);
+            err.status = response.status;
+            throw err;
+        }
+
+        const blob = await response.blob();
+        return {
+            blob,
+            contentType: response.headers.get('Content-Type') || blob.type || 'application/octet-stream'
+        };
+    },
+
+    async getRekapNilaiList({
+        jenis_sidang = 'Sempro',
+        q = '',
+        prodi = '',
+        angkatan = '',
+        status = '',
+        status_berkas = '',
+        dosen = '',
+        page = 1,
+        per_page = 10
+    } = {}) {
+        const params = new URLSearchParams();
+        if (jenis_sidang) params.set('jenis_sidang', jenis_sidang);
+        params.set('page', String(page || 1));
+        params.set('per_page', String(per_page || 10));
+        if (q) params.set('q', q);
+        if (prodi) params.set('prodi', prodi);
+        if (angkatan) params.set('angkatan', angkatan);
+        if (status) params.set('status', status);
+        if (status_berkas) params.set('status_berkas', status_berkas);
+        if (dosen) params.set('dosen', dosen);
+        return await apiFetch(`/nilai/rekap?${params.toString()}`, {
+            method: 'GET'
+        });
+    },
+
+    async updateStatusSidang(nim, { jenis_sidang, keputusan }) {
+        return await apiFetch(`/nilai/${encodeURIComponent(nim)}/status-sidang`, {
+            method: 'PATCH',
+            body: JSON.stringify({ jenis_sidang, keputusan })
         });
     }
 };

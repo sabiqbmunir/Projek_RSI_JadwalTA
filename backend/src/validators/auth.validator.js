@@ -1,4 +1,5 @@
 const { z } = require('zod');
+const { DAFTAR_KEPAKARAN } = require('../utils/kepakaran');
 
 const loginSchema = z.object({
     email: z
@@ -10,11 +11,14 @@ const loginSchema = z.object({
         .min(6, { message: 'Kata sandi minimal 6 karakter' })
 });
 
+const ALLOWED_KEPAKARAN = DAFTAR_KEPAKARAN;
+
 const registerMahasiswaSchema = z.object({
     nim: z
         .string({ required_error: 'NIM wajib diisi' })
+        .trim()
         .min(3, { message: 'NIM minimal 3 karakter' })
-        .max(20, { message: 'NIM maksimal 20 karakter' }),
+        .max(15, { message: 'NIM maksimal 15 karakter' }),
     nama: z
         .string({ required_error: 'Nama lengkap wajib diisi' })
         .min(3, { message: 'Nama lengkap minimal 3 karakter' })
@@ -37,13 +41,16 @@ const registerMahasiswaSchema = z.object({
             if (val === undefined || val === null || val === '') return new Date().getFullYear();
             const num = Number(val);
             return isNaN(num) ? new Date().getFullYear() : num;
+        })
+        .refine((val) => Number.isInteger(val) && val >= 2000 && val <= 2100, {
+            message: 'Tahun masuk harus berada di rentang 2000 sampai 2100'
         }),
     tahun: z
         .union([z.number(), z.string()])
         .optional(),
     judul: z
         .string()
-        .max(255, { message: 'Judul maksimal 255 karakter' })
+        .max(300, { message: 'Judul maksimal 300 karakter' })
         .optional()
         .nullable()
 });
@@ -51,8 +58,9 @@ const registerMahasiswaSchema = z.object({
 const registerDosenSchema = z.object({
     nip: z
         .string({ required_error: 'NIP wajib diisi' })
+        .trim()
         .min(8, { message: 'NIP minimal 8 karakter' })
-        .max(30, { message: 'NIP maksimal 30 karakter' }),
+        .max(25, { message: 'NIP maksimal 25 karakter' }),
     nama: z
         .string({ required_error: 'Nama lengkap wajib diisi' })
         .min(3, { message: 'Nama lengkap minimal 3 karakter' })
@@ -66,9 +74,22 @@ const registerDosenSchema = z.object({
         .min(8, { message: 'Kata sandi minimal 8 karakter' }),
     kepakaran: z
         .string()
-        .max(100, { message: 'Kepakaran maksimal 100 karakter' })
+        .max(255, { message: 'Kepakaran maksimal 255 karakter' })
         .optional()
         .nullable()
+        .refine(
+            (val) => {
+                if (!val || !val.trim()) return true;
+                return val
+                    .split(',')
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                    .every((item) => ALLOWED_KEPAKARAN.includes(item));
+            },
+            {
+                message: `Kepakaran harus salah satu dari: ${ALLOWED_KEPAKARAN.join(', ')}`
+            }
+        )
 });
 
 const forgotPasswordSchema = z.object({

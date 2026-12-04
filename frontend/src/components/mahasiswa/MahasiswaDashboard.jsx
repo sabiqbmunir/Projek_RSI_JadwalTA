@@ -25,6 +25,9 @@ export default function MahasiswaDashboard({
   onMarkMessageRead,
   onRefreshMessages,
   onRefreshDosen,
+  jadwalList = [],
+  jadwalLoading = false,
+  onRefreshJadwal,
 }) {
   const [activeMenu, setActiveMenu] = useState("profil");
 
@@ -34,6 +37,8 @@ export default function MahasiswaDashboard({
       onRefreshMessages();
     } else if (menuId === "dosen_pembimbing" && onRefreshDosen) {
       onRefreshDosen();
+    } else if (menuId === "jadwal_ta" && onRefreshJadwal) {
+      onRefreshJadwal();
     }
   };
 
@@ -48,7 +53,7 @@ export default function MahasiswaDashboard({
       case "upload_sidang":
         return <MahasiswaUploadBerkas type="sidang" onNotify={notify} />;
       case "jadwal_ta":
-        return <MahasiswaJadwalTA />;
+        return <MahasiswaJadwalTA jadwalList={jadwalList} jadwalLoading={jadwalLoading} />;
       case "rekognisi_semhas":
         return <MahasiswaRekognisi type="semhas" onNotify={notify} />;
       case "rekognisi_sidang":

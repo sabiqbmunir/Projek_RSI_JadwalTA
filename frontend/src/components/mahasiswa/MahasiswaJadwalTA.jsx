@@ -1,14 +1,7 @@
 import { useMemo, useState } from "react";
 import { ChevronsUpDown, ChevronLeft, ChevronRight } from "lucide-react";
-import { seminarProposal, sidangTA } from "../../data/jadwal.js";
 
 const PER_PAGE = 8;
-const TOTAL_PAGES = 5;
-
-const TABS = [
-  { key: "seminar", label: "Seminar Proposal", data: seminarProposal },
-  { key: "sidang", label: "Sidang TA", data: sidangTA },
-];
 
 function SortHead({ children }) {
   return (
@@ -21,11 +14,36 @@ function SortHead({ children }) {
 
 const dash = (v) => (v === undefined || v === null || v === "" ? "-" : v);
 
-export default function MahasiswaJadwalTA() {
+export default function MahasiswaJadwalTA({ jadwalList = [], jadwalLoading = false }) {
   const [tab, setTab] = useState("seminar");
   const [page, setPage] = useState(1);
 
+  const TABS = useMemo(() => {
+    const mapRow = (item) => ({
+      tanggal: item.tanggal,
+      nama: item.nama_mahasiswa,
+      nim: item.nim,
+      penguji: (item.penguji_list || []).map((p) => (p.is_pembimbing ? `${p.nama} (Pembimbing)` : p.nama)),
+      jamMulai: item.jam_mulai,
+      jamSelesai: item.jam_selesai,
+      ruang: item.nama_ruangan,
+    });
+    return [
+      {
+        key: "seminar",
+        label: "Seminar Proposal",
+        data: jadwalList.filter((j) => j.jenis_sidang === "Sempro").map(mapRow),
+      },
+      {
+        key: "sidang",
+        label: "Sidang TA",
+        data: jadwalList.filter((j) => j.jenis_sidang === "Sidang TA").map(mapRow),
+      },
+    ];
+  }, [jadwalList]);
+
   const active = TABS.find((t) => t.key === tab) || TABS[0];
+  const TOTAL_PAGES = Math.max(1, Math.ceil(active.data.length / PER_PAGE));
 
   // Selalu tampilkan 8 baris; baris kosong ditampilkan dengan tanda "-"
   const rows = useMemo(() => {

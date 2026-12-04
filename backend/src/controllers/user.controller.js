@@ -1,4 +1,4 @@
-const { getPool, getSql } = require('../config/database');
+const userService = require('../services/user.service');
 const { successResponse, paginatedResponse } = require('../utils/response');
 
 class UserController {
@@ -8,53 +8,13 @@ class UserController {
      */
     async getDosenList(req, res, next) {
         try {
-            const pool = await getPool();
-            const sql = getSql();
-
             const page = Math.max(1, parseInt(req.query.page || '1', 10));
             const per_page = Math.min(100, Math.max(1, parseInt(req.query.per_page || '15', 10)));
-            const offset = (page - 1) * per_page;
             const search = req.query.q || '';
 
-            const countReq = pool.request();
-            let whereClause = '';
-            if (search) {
-                countReq.input('q', sql.NVarChar(100), `%${search}%`);
-                whereClause = 'WHERE d.nama LIKE @q OR d.nip LIKE @q';
-            }
+            const { data, total } = await userService.getDosenList({ page, per_page, search });
 
-            const countRes = await countReq.query(`SELECT COUNT(*) AS total FROM Dosen d ${whereClause}`);
-            const total = countRes.recordset[0].total;
-
-            const dataReq = pool.request();
-            if (search) dataReq.input('q', sql.NVarChar(100), `%${search}%`);
-            dataReq.input('offset', sql.Int, offset);
-            dataReq.input('per_page', sql.Int, per_page);
-
-            const dataRes = await dataReq.query(`
-                SELECT 
-                    d.nip,
-                    d.nama,
-                    d.email,
-                    ISNULL(pb.jumlah_tabel1, 0) AS jumlah_bimbingan_aktif,
-                    d.jumlah_bimbingan,
-                    d.role,
-                    STRING_AGG(k.kepakaran, ', ') AS kepakaran
-                FROM Dosen d
-                LEFT JOIN Dosen_Kepakaran k ON d.nip = k.nip
-                LEFT JOIN (
-                    SELECT nip, COUNT(*) AS jumlah_tabel1
-                    FROM Pembimbing
-                    WHERE LOWER(status) = 'disetujui'
-                    GROUP BY nip
-                ) pb ON d.nip = pb.nip
-                ${whereClause}
-                GROUP BY d.nip, d.nama, d.email, d.jumlah_bimbingan, d.role, pb.jumlah_tabel1
-                ORDER BY d.nama ASC
-                OFFSET @offset ROWS FETCH NEXT @per_page ROWS ONLY
-            `);
-
-            return paginatedResponse(res, dataRes.recordset, {
+            return paginatedResponse(res, data, {
                 current_page: page,
                 per_page: per_page,
                 total: total,
@@ -66,50 +26,38 @@ class UserController {
     }
 
     /**
+     * POST /api/v1/dosen/:nip/kepakaran
+     * Menambahkan bidang kepakaran dosen (khusus SuperAdmin)
+     */
+    async addDosenKepakaran(req, res, next) {
+        try {
+            const clientIp = req.ip || req.headers['x-forwarded-for'] || '127.0.0.1';
+            const result = await userService.addDosenKepakaran({
+                nip: req.params.nip,
+                kepakaranList: req.body.kepakaran,
+                actorEmail: req.user?.email,
+                ip: clientIp
+            });
+
+            return successResponse(res, result.data, result.message, 200);
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    /**
      * GET /api/v1/mahasiswa
      * Menampilkan daftar mahasiswa
      */
     async getMahasiswaList(req, res, next) {
         try {
-            const pool = await getPool();
-            const sql = getSql();
-
             const page = Math.max(1, parseInt(req.query.page || '1', 10));
             const per_page = Math.min(100, Math.max(1, parseInt(req.query.per_page || '15', 10)));
-            const offset = (page - 1) * per_page;
             const search = req.query.q || '';
 
-            const countReq = pool.request();
-            let whereClause = '';
-            if (search) {
-                countReq.input('q', sql.NVarChar(100), `%${search}%`);
-                whereClause = 'WHERE nama LIKE @q OR nim LIKE @q';
-            }
+            const { data, total } = await userService.getMahasiswaList({ page, per_page, search });
 
-            const countRes = await countReq.query(`SELECT COUNT(*) AS total FROM Mahasiswa ${whereClause}`);
-            const total = countRes.recordset[0].total;
-
-            const dataReq = pool.request();
-            if (search) dataReq.input('q', sql.NVarChar(100), `%${search}%`);
-            dataReq.input('offset', sql.Int, offset);
-            dataReq.input('per_page', sql.Int, per_page);
-
-            const dataRes = await dataReq.query(`
-                SELECT 
-                    nim,
-                    nama,
-                    email,
-                    prodi,
-                    tahun_masuk,
-                    judul,
-                    role
-                FROM Mahasiswa
-                ${whereClause}
-                ORDER BY nim ASC
-                OFFSET @offset ROWS FETCH NEXT @per_page ROWS ONLY
-            `);
-
-            return paginatedResponse(res, dataRes.recordset, {
+            return paginatedResponse(res, data, {
                 current_page: page,
                 per_page: per_page,
                 total: total,

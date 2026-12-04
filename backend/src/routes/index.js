@@ -6,12 +6,18 @@ const adminRoutes = require('./admin.routes');
 const userRoutes = require('./user.routes');
 const bimbinganRoutes = require('./bimbingan.routes');
 const pesanRoutes = require('./pesan.routes');
+const jadwalRoutes = require('./jadwal.routes');
+const dokumenRoutes = require('./dokumen.routes');
+const nilaiRoutes = require('./nilai.routes');
 
 // Prefix /api/v1/
 router.use('/auth', authRoutes);
 router.use('/admin', adminRoutes);
 router.use('/bimbingan', bimbinganRoutes);
 router.use('/pesan', pesanRoutes);
+router.use('/jadwal', jadwalRoutes);
+router.use('/dokumen', dokumenRoutes);
+router.use('/nilai', nilaiRoutes);
 router.use('/', userRoutes);
 
 // Root health check endpoint

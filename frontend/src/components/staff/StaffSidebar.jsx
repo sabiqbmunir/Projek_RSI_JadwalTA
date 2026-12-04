@@ -5,8 +5,10 @@ import {
   CalendarDays,
   Users,
   Award,
+  ClipboardList,
   Shield,
   Mail,
+  FolderOpen,
   LogOut,
   ChevronUp,
   ChevronDown,
@@ -146,6 +148,8 @@ export default function StaffSidebar({
             </div>
 
             {renderMenuItem("dosen_pembimbing", "Dosen Pembimbing", Users)}
+            {renderMenuItem("dokumen_mahasiswa", "Berkas Mahasiswa", FolderOpen)}
+            {renderMenuItem("daftar_nilai", "Daftar Nilai & Kelulusan", ClipboardList)}
             {renderMenuItem("input_nilai", "Input Nilai", Award)}
             {renderMenuItem("audit_log", "Riwayat Audit Log", Shield)}
           </>
@@ -156,6 +160,7 @@ export default function StaffSidebar({
           <>
             {renderMenuItem("jadwal_ta_dosen", "Jadwal TA", CalendarDays)}
             {renderMenuItem("mahasiswa_bimbingan", "Mahasiswa Bimbingan", Users)}
+            {renderMenuItem("dokumen_mahasiswa", "Berkas Mahasiswa", FolderOpen)}
             {renderMenuItem("input_nilai", "Input Nilai", Award)}
           </>
         )}

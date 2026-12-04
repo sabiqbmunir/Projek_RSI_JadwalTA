@@ -2,8 +2,10 @@ const { getPool, getSql } = require('../config/database');
 
 const AUTO_APPROVE_LIMIT = 10;
 const MAX_PENGAJUAN_MAHASISWA = 2;
-const STATUS_DISETUJUI = 'disetujui';
-const STATUS_MENUNGGU = 'menunggu';
+const STATUS_DISETUJUI = 'Disetujui';
+const STATUS_MENUNGGU = 'Menunggu';
+const STATUS_DISETUJUI_LOWER = 'disetujui';
+const STATUS_MENUNGGU_LOWER = 'menunggu';
 
 class BimbinganRepository {
     /**
@@ -64,9 +66,9 @@ class BimbinganRepository {
 
         for (const row of res.recordset) {
             const st = (row.status || '').toLowerCase();
-            if (st === STATUS_DISETUJUI) {
+            if (st === STATUS_DISETUJUI_LOWER) {
                 approved.push(row);
-            } else if (st === STATUS_MENUNGGU) {
+            } else if (st === STATUS_MENUNGGU_LOWER) {
                 pending.push(row);
             }
         }
@@ -149,7 +151,7 @@ class BimbinganRepository {
 
             const approvedCountReq = new sql.Request(transaction);
             approvedCountReq.input('nip', sql.VarChar(30), nip);
-            approvedCountReq.input('statusDisetujui', sql.NVarChar(50), STATUS_DISETUJUI);
+            approvedCountReq.input('statusDisetujui', sql.NVarChar(50), STATUS_DISETUJUI_LOWER);
             const approvedCountRes = await approvedCountReq.query(`
                 SELECT COUNT(*) AS approved_count
                 FROM Pembimbing WITH (UPDLOCK, HOLDLOCK)
@@ -167,23 +169,8 @@ class BimbinganRepository {
             insertReq.input('status', sql.NVarChar(50), assignedStatus);
             await insertReq.query(`
                 INSERT INTO Pembimbing (nip, nim, status, tanggal_pengajuan)
-                VALUES (@nip, @nim, @status, GETDATE())
+                VALUES (@nip, @nim, @status, CAST(GETDATE() AS DATE))
             `);
-
-            if (assignedStatus === STATUS_DISETUJUI) {
-                const incReq = new sql.Request(transaction);
-                incReq.input('nip', sql.VarChar(30), nip);
-                incReq.input('statusDisetujuiSync', sql.NVarChar(50), STATUS_DISETUJUI);
-                await incReq.query(`
-                    UPDATE Dosen
-                    SET jumlah_bimbingan = (
-                        SELECT COUNT(*)
-                        FROM Pembimbing
-                        WHERE nip = @nip AND LOWER(status) = @statusDisetujuiSync
-                    )
-                    WHERE nip = @nip
-                `);
-            }
 
             await transaction.commit();
             txStarted = false;
@@ -232,7 +219,7 @@ class BimbinganRepository {
             }
 
             const row = checkRes.recordset[0];
-            if ((row.status || '').toLowerCase() === STATUS_DISETUJUI) {
+            if ((row.status || '').toLowerCase() === STATUS_DISETUJUI_LOWER) {
                 await transaction.rollback();
                 txStarted = false;
                 return { outcome: 'ALREADY_APPROVED' };
@@ -246,19 +233,6 @@ class BimbinganRepository {
                 UPDATE Pembimbing
                 SET status = @status
                 WHERE nip = @nip AND nim = @nim
-            `);
-
-            const incReq = new sql.Request(transaction);
-            incReq.input('nip', sql.VarChar(30), nip);
-            incReq.input('statusDisetujuiSync', sql.NVarChar(50), STATUS_DISETUJUI);
-            await incReq.query(`
-                UPDATE Dosen
-                SET jumlah_bimbingan = (
-                    SELECT COUNT(*)
-                    FROM Pembimbing
-                    WHERE nip = @nip AND LOWER(status) = @statusDisetujuiSync
-                )
-                WHERE nip = @nip
             `);
 
             await transaction.commit();
@@ -292,7 +266,7 @@ class BimbinganRepository {
             const checkReq = new sql.Request(transaction);
             checkReq.input('nip', sql.VarChar(30), nip);
             checkReq.input('nim', sql.VarChar(20), nim);
-            checkReq.input('statusDisetujui', sql.NVarChar(50), STATUS_DISETUJUI);
+            checkReq.input('statusDisetujui', sql.NVarChar(50), STATUS_DISETUJUI_LOWER);
             const checkRes = await checkReq.query(`
                 SELECT p.status, m.nama AS nama_mahasiswa
                 FROM Pembimbing p WITH (UPDLOCK, HOLDLOCK)
@@ -314,19 +288,6 @@ class BimbinganRepository {
             await delReq.query(`
                 DELETE FROM Pembimbing
                 WHERE nip = @nip AND nim = @nim
-            `);
-
-            const syncReq = new sql.Request(transaction);
-            syncReq.input('nip', sql.VarChar(30), nip);
-            syncReq.input('statusDisetujuiSync', sql.NVarChar(50), STATUS_DISETUJUI);
-            await syncReq.query(`
-                UPDATE Dosen
-                SET jumlah_bimbingan = (
-                    SELECT COUNT(*)
-                    FROM Pembimbing
-                    WHERE nip = @nip AND LOWER(status) = @statusDisetujuiSync
-                )
-                WHERE nip = @nip
             `);
 
             await transaction.commit();

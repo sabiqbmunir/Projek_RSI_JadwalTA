@@ -46,8 +46,9 @@ class PesanService {
 
         for (const row of rows) {
             const isIncoming =
-                row.penerima_role === sender.user_type &&
-                String(row.penerima_id) === sender.id;
+                row.is_incoming !== undefined
+                    ? Boolean(row.is_incoming)
+                    : row.penerima_role === sender.user_type && String(row.penerima_id) === sender.id;
             const formatted = {
                 id_pesan: row.id_pesan,
                 pengirim_role: row.pengirim_role,

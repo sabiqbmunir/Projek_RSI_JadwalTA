@@ -44,7 +44,7 @@ class BimbinganService {
             status: result.assignedStatus
         });
 
-        const isAutoApproved = result.assignedStatus === 'disetujui';
+        const isAutoApproved = String(result.assignedStatus || '').toLowerCase() === 'disetujui';
         const message = isAutoApproved
             ? `Pengajuan ke ${result.dosenNama} otomatis disetujui dan langsung masuk ke Daftar Mahasiswa Bimbingan (Tabel 1)!`
             : `Kuota otomatis Tabel 1 (10 mahasiswa) ${result.dosenNama} sudah penuh. Pengajuan masuk ke antrean (Tabel 2) menunggu persetujuan dosen.`;
@@ -53,7 +53,7 @@ class BimbinganService {
             data: {
                 nip,
                 nim,
-                status: result.assignedStatus,
+                status: String(result.assignedStatus || '').toLowerCase(),
                 auto_approved: isAutoApproved,
                 nama_dosen: result.dosenNama
             },

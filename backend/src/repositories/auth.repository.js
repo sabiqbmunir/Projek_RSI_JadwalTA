@@ -34,21 +34,22 @@ class AuthRepository {
         const pool = await getPool();
         const sql = getSql();
 
-        // 1. Cek Admin_Dosen_TA terlebih dahulu (SuperAdmin)
+        // 1. Cek Admin_Dosen_TA terlebih dahulu (SuperAdmin), NIP diambil dari tabel Menjabat
         const adminReq = pool.request();
         adminReq.input('email', sql.NVarChar(100), email);
         const adminRes = await adminReq.query(`
-            SELECT 
-                CAST(id_admin AS NVARCHAR(30)) AS id,
-                nip,
-                nama,
-                email,
-                password,
-                role,
+            SELECT TOP 1
+                CAST(a.id_admin AS NVARCHAR(30)) AS id,
+                m.nip,
+                a.nama,
+                a.email,
+                a.password,
+                a.role,
                 'SuperAdmin' AS normalized_role,
                 'admin' AS user_type
-            FROM Admin_Dosen_TA 
-            WHERE email = @email
+            FROM Admin_Dosen_TA a
+            LEFT JOIN Menjabat m ON a.id_admin = m.id_admin
+            WHERE a.email = @email
         `);
 
         if (adminRes.recordset.length > 0) {
@@ -139,13 +140,14 @@ class AuthRepository {
                 d.nip, 
                 d.nama, 
                 d.email, 
-                d.jumlah_bimbingan, 
+                ISNULL(vb.jumlah_bimbingan, 0) AS jumlah_bimbingan, 
                 d.role,
                 STRING_AGG(k.kepakaran, ', ') AS kepakaran
             FROM Dosen d
             LEFT JOIN Dosen_Kepakaran k ON d.nip = k.nip
+            LEFT JOIN vw_Dosen_JumlahBimbingan vb ON d.nip = vb.nip
             WHERE d.nip = @nip
-            GROUP BY d.nip, d.nama, d.email, d.jumlah_bimbingan, d.role
+            GROUP BY d.nip, d.nama, d.email, vb.jumlah_bimbingan, d.role
         `);
 
         return res.recordset[0] || null;
@@ -166,7 +168,7 @@ class AuthRepository {
         req.input('p_password', sql.NVarChar(255), data.passwordHash);
         req.input('p_prodi', sql.NVarChar(100), data.prodi);
         req.input('p_tahun_masuk', sql.Int, data.tahun_masuk);
-        req.input('p_judul', sql.NVarChar(255), data.judul || null);
+        req.input('p_judul', sql.NVarChar(300), data.judul || null);
         req.input('p_alamat_ip', sql.NVarChar(45), clientIp);
         req.output('p_result', sql.NVarChar(30));
 
@@ -186,7 +188,7 @@ class AuthRepository {
         req.input('p_nama', sql.NVarChar(100), data.nama);
         req.input('p_email', sql.NVarChar(100), data.email);
         req.input('p_password', sql.NVarChar(255), data.passwordHash);
-        req.input('p_kepakaran', sql.NVarChar(100), data.kepakaran || null);
+        req.input('p_kepakaran', sql.NVarChar(255), data.kepakaran || null);
         req.input('p_alamat_ip', sql.NVarChar(45), clientIp);
         req.output('p_result', sql.NVarChar(30));
 

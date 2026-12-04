@@ -1,16 +1,22 @@
-import { useRef, useState } from "react";
-import { FolderOpen, FileText, Download, X, CheckCircle, AlertCircle } from "lucide-react";
-
-const MAX_SIZE = 20 * 1024 * 1024; // 20 MB
-const ALLOWED_EXT = [".pdf", ".docx"];
-
-const formatSize = (bytes) =>
-  bytes >= 1024 * 1024
-    ? `${(bytes / 1024 / 1024).toFixed(1)} MB`
-    : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+import { useCallback, useEffect, useRef, useState } from "react";
+import { FolderOpen, FileText, Download, X, AlertCircle, RefreshCw } from "lucide-react";
+import { authApi } from "../../api/auth.js";
+import {
+  DokumenListTable,
+  PdfPreviewModal,
+  formatDocSize,
+  useDocumentViewer,
+  validateClientDocumentFile,
+} from "../DokumenShared.jsx";
 
 /* ---------- Komponen UploadCard ---------- */
-function UploadCard({ title = "Upload Berkas Pendaftaran", subType = "Formulir Pendaftaran", onNotify }) {
+function UploadCard({
+  title = "Upload Berkas Pendaftaran",
+  jenisSidang = "Sempro",
+  jenisDokumen = "Berkas Pendaftaran",
+  onUploaded,
+  onNotify,
+}) {
   const inputRef = useRef(null);
   const [file, setFile] = useState(null);
   const [error, setError] = useState("");
@@ -19,13 +25,9 @@ function UploadCard({ title = "Upload Berkas Pendaftaran", subType = "Formulir P
 
   const pickFile = (f) => {
     if (!f) return;
-    const ext = f.name.slice(f.name.lastIndexOf(".")).toLowerCase();
-    if (!ALLOWED_EXT.includes(ext)) {
-      setError("Format file harus berupa PDF atau DOCX.");
-      return;
-    }
-    if (f.size > MAX_SIZE) {
-      setError("Ukuran file melebihi batas 20 MB.");
+    const validationErr = validateClientDocumentFile(f);
+    if (validationErr) {
+      setError(validationErr);
       return;
     }
     setError("");
@@ -45,13 +47,33 @@ function UploadCard({ title = "Upload Berkas Pendaftaran", subType = "Formulir P
       setError("Pilih file terlebih dahulu.");
       return;
     }
+    const validationErr = validateClientDocumentFile(file);
+    if (validationErr) {
+      setError(validationErr);
+      return;
+    }
+
+    setError("");
     setStatus("uploading");
-    setTimeout(() => {
+    try {
+      const res = await authApi.uploadDokumenPendaftaran({
+        file,
+        jenis_sidang: jenisSidang,
+        jenis_dokumen: jenisDokumen,
+      });
       setStatus("done");
+      setFile(null);
+      if (inputRef.current) inputRef.current.value = "";
+      if (onUploaded) await onUploaded();
       if (onNotify) {
-        onNotify(`${subType} "${file.name}" berhasil diunggah ke sistem!`);
+        onNotify(res?.message || `${jenisDokumen} berhasil diunggah ke server!`);
       }
-    }, 900);
+    } catch (err) {
+      setStatus("idle");
+      const msg = err?.message || "Gagal mengunggah dokumen ke server.";
+      setError(msg);
+      if (onNotify) onNotify(msg);
+    }
   };
 
   return (
@@ -76,12 +98,12 @@ function UploadCard({ title = "Upload Berkas Pendaftaran", subType = "Formulir P
         }}
       >
         <p className="text-[15px] font-semibold text-slate-800">Pilih berkas dari perangkat Anda</p>
-        <p className="mt-1 text-xs text-slate-500">Format: PDF / DOCX (Maks 20MB)</p>
+        <p className="mt-1 text-xs text-slate-500">Format: PDF / DOC / DOCX (Maks 20MB)</p>
 
         <input
           ref={inputRef}
           type="file"
-          accept=".pdf,.docx"
+          accept=".pdf,.doc,.docx"
           className="hidden"
           onChange={(e) => pickFile(e.target.files?.[0])}
         />
@@ -98,8 +120,8 @@ function UploadCard({ title = "Upload Berkas Pendaftaran", subType = "Formulir P
       {/* File info / status */}
       <div className="flex min-h-[82px] items-center py-3" aria-live="polite">
         {error ? (
-          <div className="flex items-center gap-2 text-xs font-semibold text-red-600 bg-red-50 p-2.5 rounded-lg border border-red-200 w-full">
-            <AlertCircle size={15} />
+          <div className="flex w-full items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs font-semibold text-red-600">
+            <AlertCircle size={15} className="shrink-0" />
             <span>{error}</span>
           </div>
         ) : file ? (
@@ -107,12 +129,7 @@ function UploadCard({ title = "Upload Berkas Pendaftaran", subType = "Formulir P
             <FileText size={22} className="shrink-0 text-sky-600" />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold text-slate-800">{file.name}</p>
-              <p className="text-xs text-slate-500">
-                {formatSize(file.size)}
-                {status === "done" && (
-                  <span className="ml-2 font-medium text-emerald-600">· Berhasil diunggah</span>
-                )}
-              </p>
+              <p className="text-xs text-slate-500">{formatDocSize(file.size)}</p>
             </div>
             <button
               type="button"
@@ -123,6 +140,10 @@ function UploadCard({ title = "Upload Berkas Pendaftaran", subType = "Formulir P
               <X size={16} />
             </button>
           </div>
+        ) : status === "done" ? (
+          <p className="text-xs font-medium text-emerald-600">
+            Dokumen berhasil diunggah dan tersimpan di server. Silakan cek daftar di bawah.
+          </p>
         ) : (
           <p className="text-xs text-slate-400 italic">Belum ada file dipilih.</p>
         )}
@@ -159,12 +180,15 @@ function TemplateCard({ name, onDownload }) {
         </button>
       </div>
 
-      <div className="mt-6 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-5 text-xs text-slate-500 leading-relaxed">
-        <h4 className="font-bold text-slate-700 mb-2">Petunjuk Pengunggahan Berkas:</h4>
-        <ul className="list-disc pl-4 space-y-1">
+      <div className="mt-6 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-5 text-xs leading-relaxed text-slate-500">
+        <h4 className="mb-2 font-bold text-slate-700">Petunjuk Pengunggahan Berkas:</h4>
+        <ul className="list-disc space-y-1 pl-4">
           <li>Unduh template resmi di atas dan isi data secara lengkap.</li>
           <li>Pastikan dokumen telah ditandatangani oleh Dosen Pembimbing (jika diwajibkan).</li>
-          <li>Simpan kembali dalam format <strong>PDF</strong> atau <strong>DOCX</strong> sebelum diunggah.</li>
+          <li>
+            Simpan kembali dalam format <strong>PDF</strong>, <strong>DOC</strong>, atau{" "}
+            <strong>DOCX</strong> sebelum diunggah.
+          </li>
           <li>Ukuran maksimal berkas adalah <strong>20 MB</strong>.</li>
         </ul>
       </div>
@@ -178,18 +202,64 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
     sempro: {
       label: "Seminar Proposal (Sempro)",
       template: "Template Pendaftaran Sempro",
+      jenisSidang: "Sempro",
+      docLabelPrimary: "Berkas Pendaftaran",
+      docLabelSecondary: "Turnitin",
     },
     semhas: {
       label: "Seminar Hasil (Semhas)",
       template: "Template Pendaftaran Semhas",
+      jenisSidang: "Sempro",
+      docLabelPrimary: "Berkas Pendaftaran (Semhas)",
+      docLabelSecondary: "Turnitin (Semhas)",
     },
     sidang: {
       label: "Sidang Tugas Akhir (Sidang TA)",
       template: "Template Pendaftaran Sidang TA",
+      jenisSidang: "Sidang TA",
+      docLabelPrimary: "Berkas Pendaftaran",
+      docLabelSecondary: "Turnitin",
     },
   };
 
   const info = titles[type] || titles.semhas;
+  const [documents, setDocuments] = useState([]);
+  const [loadingDocs, setLoadingDocs] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
+  const viewer = useDocumentViewer(onNotify);
+
+  const loadDocuments = useCallback(async () => {
+    setLoadingDocs(true);
+    try {
+      const res = await authApi.getDokumenPendaftaranList({
+        jenis_sidang: info.jenisSidang,
+      });
+      if (Array.isArray(res?.data)) {
+        setDocuments(res.data);
+      }
+    } catch (err) {
+      if (onNotify) onNotify(err?.message || "Gagal memuat daftar dokumen.");
+    } finally {
+      setLoadingDocs(false);
+    }
+  }, [info.jenisSidang, onNotify]);
+
+  useEffect(() => {
+    loadDocuments();
+  }, [loadDocuments]);
+
+  const handleDeleteDocument = async (doc) => {
+    setDeletingId(doc.id_dokumen);
+    try {
+      const res = await authApi.deleteDokumenPendaftaran(doc.id_dokumen);
+      await loadDocuments();
+      if (onNotify) onNotify(res?.message || `Dokumen "${doc.nama_file}" berhasil dihapus.`);
+    } catch (err) {
+      if (onNotify) onNotify(err?.message || "Gagal menghapus dokumen.");
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   const handleDownloadTemplate = () => {
     if (onNotify) {
@@ -200,13 +270,28 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
   return (
     <div className="space-y-6">
       {/* Page Header Card */}
-      <div className="card-shadow rounded-2xl border border-slate-200/90 bg-white px-8 py-5 shadow-xs">
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-          Upload Berkas — {info.label}
-        </h1>
-        <p className="mt-1 text-xs text-slate-500">
-          Silakan unduh template pendaftaran dan unggah formulir beserta berkas persyaratan.
-        </p>
+      <div className="card-shadow flex flex-col justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-8 py-5 shadow-xs sm:flex-row sm:items-center">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            Upload Berkas — {info.label}
+          </h1>
+          <p className="mt-1 text-xs text-slate-500">
+            Silakan unggah dokumen PDF, DOC, atau DOCX. File disimpan aman di folder server dan metadatanya tercatat di SQL Server.
+          </p>
+          {type === "semhas" && (
+            <p className="mt-1 text-[11px] font-medium text-sky-700">
+              Catatan: Skema database memakai kategori Sempro &amp; Sidang TA, sehingga unggahan Semhas disimpan pada kategori Sempro dengan label Semhas.
+            </p>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={loadDocuments}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50"
+        >
+          <RefreshCw size={14} />
+          <span>Segarkan</span>
+        </button>
       </div>
 
       {/* Grid: 2 Upload Cards on the left + 1 Template Card on the right */}
@@ -215,13 +300,17 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
           <UploadCard
             key={`${type}-1`}
             title="Upload Berkas Pendaftaran"
-            subType="Berkas Pendaftaran"
+            jenisSidang={info.jenisSidang}
+            jenisDokumen={info.docLabelPrimary}
+            onUploaded={loadDocuments}
             onNotify={onNotify}
           />
           <UploadCard
             key={`${type}-2`}
             title="Upload Berkas Persyaratan / Turnitin"
-            subType="Bukti Turnitin / Persyaratan"
+            jenisSidang={info.jenisSidang}
+            jenisDokumen={info.docLabelSecondary}
+            onUploaded={loadDocuments}
             onNotify={onNotify}
           />
         </div>
@@ -231,6 +320,20 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
           onDownload={handleDownloadTemplate}
         />
       </div>
+
+      <DokumenListTable
+        title={`Daftar Dokumen Terunggah (${info.jenisSidang})`}
+        subtitle="Klik Lihat untuk membuka preview PDF di aplikasi, Unduh untuk mengunduh PDF/DOC/DOCX, atau Hapus untuk menghapus file."
+        documents={documents}
+        loading={loadingDocs}
+        kind="pendaftaran"
+        showStatus
+        viewer={viewer}
+        onDelete={handleDeleteDocument}
+        deletingId={deletingId}
+      />
+
+      <PdfPreviewModal previewState={viewer.previewState} onClose={viewer.closePreview} />
     </div>
   );
 }

@@ -30,13 +30,13 @@ IF DB_ID(N'Penjadwalan Tugas Akhir') IS NULL
 BEGIN
     CREATE DATABASE [Penjadwalan Tugas Akhir];
 END;
-GO
+
 
 USE [Penjadwalan Tugas Akhir];
-GO
+
 
 SET NOCOUNT ON;
-GO
+
 
 /* ==========================================================
    1. TABEL UTAMA (21 TABEL)
@@ -55,7 +55,7 @@ BEGIN
         CONSTRAINT UQ_Admin_email UNIQUE (email)
     );
 END;
-GO
+
 
 -- 1.2 Dosen
 IF OBJECT_ID('dbo.Dosen', 'U') IS NULL
@@ -70,7 +70,7 @@ BEGIN
         CONSTRAINT UQ_Dosen_email UNIQUE (email)
     );
 END;
-GO
+
 
 -- 1.3 Log_audit
 IF OBJECT_ID('dbo.Log_audit', 'U') IS NULL
@@ -88,7 +88,7 @@ BEGIN
         CONSTRAINT PK_Log_audit PRIMARY KEY (log_id)
     );
 END;
-GO
+
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Log_audit_email' AND object_id = OBJECT_ID('dbo.Log_audit'))
 BEGIN
@@ -100,7 +100,7 @@ BEGIN
             ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON
         ) ON [PRIMARY];
 END;
-GO
+
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Log_audit_waktu' AND object_id = OBJECT_ID('dbo.Log_audit'))
 BEGIN
@@ -112,7 +112,7 @@ BEGIN
             ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON
         ) ON [PRIMARY];
 END;
-GO
+
 
 -- 1.4 Mahasiswa
 IF OBJECT_ID('dbo.Mahasiswa', 'U') IS NULL
@@ -130,14 +130,14 @@ BEGIN
         CONSTRAINT UQ_Mahasiswa_email UNIQUE (email)
     );
 END;
-GO
+
 
 IF OBJECT_ID('dbo.CK_Mahasiswa_tahun', 'C') IS NULL
 BEGIN
     ALTER TABLE [Penjadwalan Tugas Akhir].dbo.Mahasiswa WITH NOCHECK
         ADD CONSTRAINT CK_Mahasiswa_tahun CHECK ([tahun_masuk] >= 2000 AND [tahun_masuk] <= 2100);
 END;
-GO
+
 
 -- 1.5 Password_Reset_Tokens
 IF OBJECT_ID('dbo.Password_Reset_Tokens', 'U') IS NULL
@@ -156,7 +156,7 @@ BEGIN
         CONSTRAINT UQ_Password_Reset_Tokens_token UNIQUE (token)
     );
 END;
-GO
+
 
 -- 1.6 Ruangan
 IF OBJECT_ID('dbo.Ruangan', 'U') IS NULL
@@ -169,7 +169,7 @@ BEGIN
         CONSTRAINT PK_Ruangan PRIMARY KEY (id_ruangan)
     );
 END;
-GO
+
 
 IF OBJECT_ID('dbo.CK_Ruangan_hari', 'C') IS NULL
 BEGIN
@@ -178,7 +178,7 @@ BEGIN
             [hari] IS NULL OR [hari] IN (N'Senin', N'Selasa', N'Rabu', N'Kamis', N'Jumat', N'Sabtu', N'Minggu')
         );
 END;
-GO
+
 
 -- 1.7 Berkas_Pendaftaran
 IF OBJECT_ID('dbo.Berkas_Pendaftaran', 'U') IS NULL
@@ -193,21 +193,21 @@ BEGIN
             REFERENCES [Penjadwalan Tugas Akhir].dbo.Mahasiswa(nim) ON DELETE CASCADE
     );
 END;
-GO
+
 
 IF OBJECT_ID('dbo.CK_Berkas_status', 'C') IS NULL
 BEGIN
     ALTER TABLE [Penjadwalan Tugas Akhir].dbo.Berkas_Pendaftaran WITH NOCHECK
         ADD CONSTRAINT CK_Berkas_status CHECK ([status] = 'reject' OR [status] = 'approve');
 END;
-GO
+
 
 IF OBJECT_ID('dbo.CK_Berkas_jenis', 'C') IS NULL
 BEGIN
     ALTER TABLE [Penjadwalan Tugas Akhir].dbo.Berkas_Pendaftaran WITH NOCHECK
         ADD CONSTRAINT CK_Berkas_jenis CHECK ([jenis_sidang] = N'Sidang TA' OR [jenis_sidang] = N'Sempro');
 END;
-GO
+
 
 -- 1.8 Dokumen_Pendaftaran
 IF OBJECT_ID('dbo.Dokumen_Pendaftaran', 'U') IS NULL
@@ -227,7 +227,7 @@ BEGIN
             REFERENCES [Penjadwalan Tugas Akhir].dbo.Berkas_Pendaftaran(id_berkas) ON DELETE CASCADE
     );
 END;
-GO
+
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Dokumen_id_berkas' AND object_id = OBJECT_ID('dbo.Dokumen_Pendaftaran'))
 BEGIN
@@ -239,7 +239,7 @@ BEGIN
             ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON
         ) ON [PRIMARY];
 END;
-GO
+
 
 -- 1.9 Dosen_Kepakaran
 IF OBJECT_ID('dbo.Dosen_Kepakaran', 'U') IS NULL
@@ -252,7 +252,7 @@ BEGIN
             REFERENCES [Penjadwalan Tugas Akhir].dbo.Dosen(nip) ON DELETE CASCADE
     );
 END;
-GO
+
 
 IF OBJECT_ID('dbo.CK_DosenKepakaran', 'C') IS NULL
 BEGIN
@@ -261,7 +261,7 @@ BEGIN
             [kepakaran] IN (N'Enterprise Architecture', N'Cyber Security', N'DIKE', N'CSE', N'ISHC')
         );
 END;
-GO
+
 
 -- 1.10 Jadwal
 IF OBJECT_ID('dbo.Jadwal', 'U') IS NULL
@@ -281,7 +281,7 @@ BEGIN
             REFERENCES [Penjadwalan Tugas Akhir].dbo.Ruangan(id_ruangan)
     );
 END;
-GO
+
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Jadwal_nim' AND object_id = OBJECT_ID('dbo.Jadwal'))
 BEGIN
@@ -293,7 +293,7 @@ BEGIN
             ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON
         ) ON [PRIMARY];
 END;
-GO
+
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Jadwal_ruangan_tgl' AND object_id = OBJECT_ID('dbo.Jadwal'))
 BEGIN
@@ -305,21 +305,21 @@ BEGIN
             ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON
         ) ON [PRIMARY];
 END;
-GO
+
 
 IF OBJECT_ID('dbo.CK_Jadwal_jenis', 'C') IS NULL
 BEGIN
     ALTER TABLE [Penjadwalan Tugas Akhir].dbo.Jadwal WITH NOCHECK
         ADD CONSTRAINT CK_Jadwal_jenis CHECK ([jenis_sidang] = N'Sidang TA' OR [jenis_sidang] = N'Sempro');
 END;
-GO
+
 
 IF OBJECT_ID('dbo.CK_Jadwal_jam', 'C') IS NULL
 BEGIN
     ALTER TABLE [Penjadwalan Tugas Akhir].dbo.Jadwal WITH NOCHECK
         ADD CONSTRAINT CK_Jadwal_jam CHECK ([jam_selesai] > [jam_mulai]);
 END;
-GO
+
 
 -- 1.11 Jadwal_Kosong_Dosen
 IF OBJECT_ID('dbo.Jadwal_Kosong_Dosen', 'U') IS NULL
@@ -336,7 +336,7 @@ BEGIN
             REFERENCES [Penjadwalan Tugas Akhir].dbo.Jadwal(id_jadwal) ON DELETE SET NULL
     );
 END;
-GO
+
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_JKD_nip' AND object_id = OBJECT_ID('dbo.Jadwal_Kosong_Dosen'))
 BEGIN
@@ -348,7 +348,7 @@ BEGIN
             ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON
         ) ON [PRIMARY];
 END;
-GO
+
 
 -- 1.12 Jadwal_Kosong_Sesi
 IF OBJECT_ID('dbo.Jadwal_Kosong_Sesi', 'U') IS NULL
@@ -361,7 +361,7 @@ BEGIN
             REFERENCES [Penjadwalan Tugas Akhir].dbo.Jadwal_Kosong_Dosen(id_jadwal_kosong) ON DELETE CASCADE
     );
 END;
-GO
+
 
 -- 1.13 Menguji
 IF OBJECT_ID('dbo.Menguji', 'U') IS NULL
@@ -376,7 +376,7 @@ BEGIN
             REFERENCES [Penjadwalan Tugas Akhir].dbo.Jadwal(id_jadwal) ON DELETE CASCADE
     );
 END;
-GO
+
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Menguji_nip' AND object_id = OBJECT_ID('dbo.Menguji'))
 BEGIN
@@ -388,7 +388,7 @@ BEGIN
             ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON
         ) ON [PRIMARY];
 END;
-GO
+
 
 -- 1.14 Menjabat
 IF OBJECT_ID('dbo.Menjabat', 'U') IS NULL
@@ -403,7 +403,6 @@ BEGIN
             REFERENCES [Penjadwalan Tugas Akhir].dbo.Dosen(nip) ON DELETE CASCADE
     );
 END;
-GO
 
 -- 1.15 Nilai
 IF OBJECT_ID('dbo.Nilai', 'U') IS NULL
@@ -420,7 +419,7 @@ BEGIN
             REFERENCES [Penjadwalan Tugas Akhir].dbo.Mahasiswa(nim) ON DELETE CASCADE
     );
 END;
-GO
+
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Nilai_id_admin' AND object_id = OBJECT_ID('dbo.Nilai'))
 BEGIN
@@ -432,7 +431,7 @@ BEGIN
             ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON
         ) ON [PRIMARY];
 END;
-GO
+
 
 -- 1.16 Pembimbing
 IF OBJECT_ID('dbo.Pembimbing', 'U') IS NULL
@@ -449,7 +448,7 @@ BEGIN
             REFERENCES [Penjadwalan Tugas Akhir].dbo.Mahasiswa(nim) ON DELETE CASCADE
     );
 END;
-GO
+
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Pembimbing_nip' AND object_id = OBJECT_ID('dbo.Pembimbing'))
 BEGIN
@@ -461,14 +460,14 @@ BEGIN
             ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON
         ) ON [PRIMARY];
 END;
-GO
+
 
 IF OBJECT_ID('dbo.CK_Pembimbing_status', 'C') IS NULL
 BEGIN
     ALTER TABLE [Penjadwalan Tugas Akhir].dbo.Pembimbing WITH NOCHECK
         ADD CONSTRAINT CK_Pembimbing_status CHECK ([status] IN (N'Ditolak', N'Disetujui', N'Menunggu'));
 END;
-GO
+
 
 -- 1.17 Pesan
 IF OBJECT_ID('dbo.Pesan', 'U') IS NULL
@@ -495,7 +494,7 @@ BEGIN
             REFERENCES [Penjadwalan Tugas Akhir].dbo.Mahasiswa(nim) ON DELETE CASCADE
     );
 END;
-GO
+
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Pesan_nim' AND object_id = OBJECT_ID('dbo.Pesan'))
 BEGIN
@@ -507,7 +506,7 @@ BEGIN
             ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON
         ) ON [PRIMARY];
 END;
-GO
+
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Pesan_nip' AND object_id = OBJECT_ID('dbo.Pesan'))
 BEGIN
@@ -519,7 +518,7 @@ BEGIN
             ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON
         ) ON [PRIMARY];
 END;
-GO
+
 
 IF OBJECT_ID('dbo.CK_Pesan_penerima', 'C') IS NULL
 BEGIN
@@ -530,7 +529,7 @@ BEGIN
             OR ([penerima_role] IS NOT NULL AND [penerima_id] IS NOT NULL)
         );
 END;
-GO
+
 
 -- 1.18 Rekognisi
 IF OBJECT_ID('dbo.Rekognisi', 'U') IS NULL
@@ -549,14 +548,14 @@ BEGIN
             REFERENCES [Penjadwalan Tugas Akhir].dbo.Mahasiswa(nim) ON DELETE CASCADE
     );
 END;
-GO
+
 
 IF OBJECT_ID('dbo.CK_Rekognisi_status', 'C') IS NULL
 BEGIN
     ALTER TABLE [Penjadwalan Tugas Akhir].dbo.Rekognisi WITH NOCHECK
         ADD CONSTRAINT CK_Rekognisi_status CHECK ([status] = 'reject' OR [status] = 'approve');
 END;
-GO
+
 
 -- 1.19 Reschedule
 IF OBJECT_ID('dbo.Reschedule', 'U') IS NULL
@@ -575,7 +574,7 @@ BEGIN
             REFERENCES [Penjadwalan Tugas Akhir].dbo.Jadwal(id_jadwal) ON DELETE CASCADE
     );
 END;
-GO
+
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Reschedule_jadwal' AND object_id = OBJECT_ID('dbo.Reschedule'))
 BEGIN
@@ -587,7 +586,7 @@ BEGIN
             ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON
         ) ON [PRIMARY];
 END;
-GO
+
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Reschedule_nip' AND object_id = OBJECT_ID('dbo.Reschedule'))
 BEGIN
@@ -599,7 +598,7 @@ BEGIN
             ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON
         ) ON [PRIMARY];
 END;
-GO
+
 
 -- 1.20 Status_Sidang (disesuaikan dengan 05_update_status_sidang_constraint.sql)
 IF OBJECT_ID('dbo.Status_Sidang', 'U') IS NULL
@@ -614,14 +613,14 @@ BEGIN
             REFERENCES [Penjadwalan Tugas Akhir].dbo.Mahasiswa(nim) ON DELETE CASCADE
     );
 END;
-GO
+
 
 IF OBJECT_ID('dbo.CK_Status_Sidang_Jenis', 'C') IS NULL
 BEGIN
     ALTER TABLE [Penjadwalan Tugas Akhir].dbo.Status_Sidang WITH NOCHECK
         ADD CONSTRAINT CK_Status_Sidang_Jenis CHECK ([jenis_sidang] = N'Sidang TA' OR [jenis_sidang] = N'Sempro');
 END;
-GO
+
 
 IF OBJECT_ID('dbo.CK_Status_Sidang_Status', 'C') IS NULL
 BEGIN
@@ -638,7 +637,7 @@ BEGIN
             )
         );
 END;
-GO
+
 
 -- 1.21 Detail_Nilai
 IF OBJECT_ID('dbo.Detail_Nilai', 'U') IS NULL

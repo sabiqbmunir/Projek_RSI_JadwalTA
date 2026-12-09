@@ -497,10 +497,10 @@ export default function StaffDashboard({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
             <h3 className="mb-1 text-base font-bold text-slate-900">
-              Form Pembatalan Dosen Pembimbing
+              Pembimbing dari Mahasiswa
             </h3>
             <p className="mb-5 text-xs text-slate-500">
-              Ajukan pembatalan bimbingan untuk {cancelModal.nama} ({cancelModal.nim})
+              Pengajuan pembatalan bimbingan untuk mahasiswa {cancelModal.nama} ({cancelModal.nim})
             </p>
 
             <form onSubmit={onCancelBimbinganSubmit} className="space-y-4">
@@ -521,11 +521,11 @@ export default function StaffDashboard({
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Alasan Pembatalan Dosen Pembimbing
+                  Alasan Pembimbing dari Mahasiswa
                 </label>
                 <textarea
                   rows={3}
-                  placeholder="Masukkan alasan pembatalan dosen pembimbing secara jelas..."
+                  placeholder="Masukkan alasan pembimbing dari mahasiswa secara jelas..."
                   value={cancelModal.alasan}
                   onChange={(e) =>
                     setCancelModal((prev) => ({ ...prev, alasan: e.target.value }))

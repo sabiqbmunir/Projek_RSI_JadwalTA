@@ -1,6 +1,5 @@
 const pesanRepository = require('../repositories/pesan.repository');
 const authRepository = require('../repositories/auth.repository');
-const emailService = require('./email.service');
 
 class AppError extends Error {
     constructor(message, statusCode = 400, errorCode = null) {
@@ -112,39 +111,22 @@ class PesanService {
             isiPesan: isiPesan.trim()
         });
 
-        const emailNotification = await emailService.sendPesanNotification({
-            toEmail: recipient.email,
-            toName: recipient.nama,
-            senderName: sender.nama,
-            senderEmail: sender.email,
-            senderRole: sender.user_type,
-            subject: header.trim(),
-            body: isiPesan.trim()
-        });
-
         await authRepository.logAudit(sender.email, 'PESAN_SENT', ip, {
             id_pesan: saved.id_pesan,
+            pengirim_nama: sender.nama,
+            pengirim_email: sender.email,
+            penerima_nama: recipient.nama,
             penerima_email: recipient.email,
-            email_sent: emailNotification.sent
+            header: header.trim()
         });
-
-        let message;
-        if (emailNotification.sent) {
-            message = `Pesan berhasil disimpan dan notifikasi email terkirim ke ${recipient.email}.`;
-        } else if (emailNotification.skipped) {
-            message = `Pesan tersimpan ke kotak masuk ${recipient.email} di web (notifikasi SMTP belum aktif karena kredensial SMTP di backend/.env belum diisi).`;
-        } else {
-            message = `Pesan tersimpan ke kotak masuk ${recipient.email} di web, namun notifikasi email gagal dikirim (${emailNotification.reason}).`;
-        }
 
         return {
             data: {
                 ...saved,
                 penerima_nama: recipient.nama,
-                penerima_email: recipient.email,
-                email_notification: emailNotification
+                penerima_email: recipient.email
             },
-            message
+            message: `Pesan berhasil dikirim ke ${recipient.nama} (${recipient.email}). Penerima dapat membaca pesan di menu Pesan.`
         };
     }
 

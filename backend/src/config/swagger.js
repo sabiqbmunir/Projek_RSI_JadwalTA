@@ -22,7 +22,7 @@ const swaggerSpec = {
         { name: 'Autentikasi', description: 'Login, registrasi, profil aktif, dan logout' },
         { name: 'Pengguna (Dosen & Mahasiswa)', description: 'Daftar dosen pembimbing dan daftar mahasiswa' },
         { name: 'Bimbingan TA', description: 'Pengajuan pembimbing, auto-approve kuota 10, approval Tabel 2, dan pembatalan' },
-        { name: 'Pesan & Email', description: 'Pesan antar-akun di web + notifikasi email SMTP keluar' },
+        { name: 'Pesan Internal', description: 'Pesan antar-akun di aplikasi (inbox/outbox dikelola oleh database, tanpa notifikasi email)' },
         { name: 'Penjadwalan Otomatis', description: 'Generate otomatis & daftar jadwal Sempro / Sidang TA' },
         { name: 'Dokumen Mahasiswa & Rekognisi', description: 'Upload, lihat/unduh, dan hapus dokumen PDF/DOC/DOCX di folder uploads server' },
         { name: 'Nilai & Kelulusan Sidang', description: 'Rekap nilai dosen per tahap sidang & keputusan Lulus/Tidak Lulus ke Status_Sidang (SuperAdmin)' },
@@ -611,10 +611,18 @@ const swaggerSpec = {
                 security: [{ bearerAuth: [] }],
                 parameters: [
                     { name: 'id', in: 'path', required: true, schema: { type: 'integer' } },
+                    {
+                        name: 'jenis_sidang',
+                        in: 'query',
+                        required: true,
+                        schema: { type: 'string', enum: ['Sempro', 'Sidang TA'] },
+                        description: 'Menentukan tabel target (Dokumen_Pendaftaran_Sempro atau Dokumen_Pendaftaran_SidangTA)'
+                    },
                     { name: 'mode', in: 'query', schema: { type: 'string', enum: ['inline', 'download'] } }
                 ],
                 responses: {
                     200: { description: 'Stream file dokumen dari folder uploads' },
+                    400: { description: 'Parameter query jenis_sidang kosong atau tidak valid' },
                     403: { description: 'Tidak berwenang mengakses dokumen mahasiswa lain' },
                     404: { description: 'Dokumen atau file fisik tidak ditemukan' }
                 }
@@ -625,9 +633,19 @@ const swaggerSpec = {
                 tags: ['Dokumen Mahasiswa & Rekognisi'],
                 summary: 'Hapus dokumen pendaftaran beserta file fisik di server',
                 security: [{ bearerAuth: [] }],
-                parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+                parameters: [
+                    { name: 'id', in: 'path', required: true, schema: { type: 'integer' } },
+                    {
+                        name: 'jenis_sidang',
+                        in: 'query',
+                        required: true,
+                        schema: { type: 'string', enum: ['Sempro', 'Sidang TA'] },
+                        description: 'Menentukan tabel target (Dokumen_Pendaftaran_Sempro atau Dokumen_Pendaftaran_SidangTA)'
+                    }
+                ],
                 responses: {
                     200: { description: 'Dokumen & metadata berhasil dihapus' },
+                    400: { description: 'Parameter query jenis_sidang kosong atau tidak valid' },
                     403: { description: 'Tidak berwenang menghapus dokumen' },
                     404: { description: 'Dokumen tidak ditemukan' }
                 }
@@ -636,9 +654,18 @@ const swaggerSpec = {
         '/api/v1/dokumen/pendaftaran/{id}/status': {
             patch: {
                 tags: ['Dokumen Mahasiswa & Rekognisi'],
-                summary: 'Approve atau Reject status Dokumen_Pendaftaran & sinkronkan status Berkas_Pendaftaran (khusus SuperAdmin)',
+                summary: 'Approve atau Reject status dokumen pendaftaran & sinkronkan status berkas induk (Sempro / Sidang TA) (khusus SuperAdmin)',
                 security: [{ bearerAuth: [] }],
-                parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' }, description: 'ID Dokumen_Pendaftaran' }],
+                parameters: [
+                    { name: 'id', in: 'path', required: true, schema: { type: 'integer' }, description: 'ID dokumen (id_dokumen pada tabel jenis sidang terkait)' },
+                    {
+                        name: 'jenis_sidang',
+                        in: 'query',
+                        required: false,
+                        schema: { type: 'string', enum: ['Sempro', 'Sidang TA'] },
+                        description: 'Wajib dikirim via query atau body (jenis_sidang)'
+                    }
+                ],
                 requestBody: {
                     required: true,
                     content: {
@@ -647,14 +674,16 @@ const swaggerSpec = {
                                 type: 'object',
                                 required: ['status'],
                                 properties: {
-                                    status: { type: 'string', enum: ['approve', 'reject'], example: 'approve' }
+                                    status: { type: 'string', enum: ['approve', 'reject'], example: 'approve' },
+                                    jenis_sidang: { type: 'string', enum: ['Sempro', 'Sidang TA'], example: 'Sempro' }
                                 }
                             }
                         }
                     }
                 },
                 responses: {
-                    200: { description: 'Status dokumen & status induk Berkas_Pendaftaran berhasil diperbarui' },
+                    200: { description: 'Status dokumen & status berkas induk (Berkas_Pendaftaran_Sempro / Berkas_Pendaftaran_SidangTA) berhasil diperbarui' },
+                    400: { description: 'Parameter jenis_sidang kosong, tidak valid, atau bentrok antara body & query' },
                     403: { description: 'Hanya dapat diakses oleh SuperAdmin' },
                     404: { description: 'Dokumen pendaftaran tidak ditemukan' },
                     422: { description: 'Nilai status tidak valid' }
@@ -760,7 +789,7 @@ const swaggerSpec = {
                     { name: 'status', in: 'query', schema: { type: 'string' }, description: 'Filter Status_Sidang (pisah koma)' },
                     { name: 'prodi', in: 'query', schema: { type: 'string' }, description: 'Filter program studi (pisah koma)' },
                     { name: 'angkatan', in: 'query', schema: { type: 'string' }, description: 'Filter tahun masuk (pisah koma)' },
-                    { name: 'status_berkas', in: 'query', schema: { type: 'string' }, description: 'Filter Berkas_Pendaftaran: approve, reject, belum_upload' },
+                    { name: 'status_berkas', in: 'query', schema: { type: 'string' }, description: 'Filter Berkas_Pendaftaran_Sempro / Berkas_Pendaftaran_SidangTA: approve, reject, belum_upload' },
                     { name: 'dosen', in: 'query', schema: { type: 'string' }, description: 'Filter berdasarkan NIP pembimbing/penguji' }
                 ],
                 responses: {

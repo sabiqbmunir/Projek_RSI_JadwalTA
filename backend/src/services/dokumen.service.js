@@ -57,7 +57,9 @@ class DokumenService {
     }
 
     /**
-     * Upload file pendaftaran mahasiswa ke uploads/dokumen_mahasiswa/ dan catat ke Dokumen_Pendaftaran.
+     * Upload file pendaftaran mahasiswa ke uploads/dokumen_mahasiswa/ dan catat ke tabel dokumen sesuai jenis sidang.
+     * Jika dokumen dengan jenis_dokumen yang sama sudah ada dan berstatus 'reject', dokumen lama akan dihapus
+     * dan diganti dengan dokumen baru (re-upload). Jika statusnya bukan 'reject', akan mengembalikan error.
      */
     async uploadDokumenPendaftaran({ actor, file, jenisSidang, jenisDokumen, ip = '127.0.0.1' }) {
         if (!actor?.nim) {
@@ -85,7 +87,20 @@ class DokumenService {
                 throw new AppError('Data mahasiswa tidak ditemukan di database', 404, 'ERR-DAT-01');
             }
 
-            await authRepository.logAudit(actor.email || actor.nim, 'DOKUMEN_PENDAFTARAN_UPLOADED', ip, {
+            if (dbResult.outcome === 'DUPLICATE_DOCUMENT_TYPE') {
+                await deleteStoredFileIfExists(saved.lokasiFile).catch(() => {});
+                const statusLabel = String(dbResult.currentStatus || 'Unknown').trim();
+                throw new AppError(
+                    `Dokumen "${jenisDokumen}" sudah ada dengan status "${statusLabel}". Hanya dokumen berstatus "reject" yang dapat diupload ulang secara otomatis. Untuk mengganti dokumen dengan status lain, silakan hapus dokumen terlebih dahulu.`,
+                    409,
+                    'ERR-DOC-DUPLICATE'
+                );
+            }
+
+            const isReupload = dbResult.outcome === 'REUPLOADED';
+            const auditAction = isReupload ? 'DOKUMEN_PENDAFTARAN_REUPLOADED' : 'DOKUMEN_PENDAFTARAN_UPLOADED';
+
+            const auditPayload = {
                 id_dokumen: dbResult.record.id_dokumen,
                 id_berkas: dbResult.record.id_berkas,
                 nim: actor.nim,
@@ -94,7 +109,18 @@ class DokumenService {
                 nama_file: saved.namaFile,
                 lokasi_file: saved.lokasiFile,
                 ukuran_file: saved.ukuranFile
-            });
+            };
+
+            if (isReupload && dbResult.oldDocument) {
+                auditPayload.old_id_dokumen = dbResult.oldDocument.id_dokumen;
+                auditPayload.old_nama_file = dbResult.oldDocument.nama_file;
+                auditPayload.old_lokasi_file = dbResult.oldDocument.lokasi_file;
+                auditPayload.old_status = dbResult.oldDocument.status;
+                auditPayload.old_tanggal_upload = dbResult.oldDocument.tanggal_upload;
+                auditPayload.physical_deleted = dbResult.physicalDeleted;
+            }
+
+            await authRepository.logAudit(actor.email || actor.nim, auditAction, ip, auditPayload);
 
             return serializeDocumentRecord(dbResult.record);
         } catch (err) {
@@ -199,8 +225,8 @@ class DokumenService {
         };
     }
 
-    async getDokumenPendaftaranFile({ idDokumen, actor, mode }) {
-        const record = await dokumenRepository.findDokumenPendaftaranById(idDokumen);
+    async getDokumenPendaftaranFile({ idDokumen, jenisSidang, actor, mode }) {
+        const record = await dokumenRepository.findDokumenPendaftaranById(idDokumen, jenisSidang);
         if (!record) {
             throw new AppError('Dokumen pendaftaran tidak ditemukan', 404, 'ERR-DAT-01');
         }
@@ -215,7 +241,7 @@ class DokumenService {
         return await this.prepareFileStreamPayload({ record, actor, requestedMode: mode });
     }
 
-    async deleteDokumenPendaftaran({ idDokumen, actor, ip = '127.0.0.1' }) {
+    async deleteDokumenPendaftaran({ idDokumen, jenisSidang, actor, ip = '127.0.0.1' }) {
         const actorRole = normalizeRole(actor?.role);
         if (actorRole !== 'SuperAdmin' && actorRole !== 'User') {
             throw new AppError('Anda tidak memiliki izin untuk menghapus dokumen pendaftaran', 403, 'ERR-AUTH-03');
@@ -223,6 +249,7 @@ class DokumenService {
 
         const result = await dokumenRepository.deleteDokumenPendaftaranAtomic({
             idDokumen,
+            jenisSidang,
             actorRole,
             actorNim: actor?.nim
         });
@@ -236,7 +263,9 @@ class DokumenService {
 
         await authRepository.logAudit(actor?.email || actor?.nim || 'system', 'DOKUMEN_PENDAFTARAN_DELETED', ip, {
             id_dokumen: idDokumen,
+            id_berkas: result.record.id_berkas,
             nim: result.record.nim,
+            jenis_sidang: result.record.jenis_sidang,
             nama_file: result.record.nama_file,
             lokasi_file: result.record.lokasi_file,
             physical_deleted: result.physicalDeleted
@@ -244,6 +273,7 @@ class DokumenService {
 
         return {
             id_dokumen: idDokumen,
+            jenis_sidang: result.record.jenis_sidang,
             nama_file: result.record.nama_file,
             physical_deleted: result.physicalDeleted
         };
@@ -284,11 +314,15 @@ class DokumenService {
     }
 
     /**
-     * Memperbarui status Dokumen_Pendaftaran ('approve' atau 'reject') oleh SuperAdmin
-     * dan otomatis menyinkronkan status induk Berkas_Pendaftaran.
+     * Memperbarui status dokumen pendaftaran ('approve' atau 'reject') oleh SuperAdmin
+     * dan otomatis menyinkronkan status berkas induk pada jenis sidang terkait.
      */
-    async updateDokumenPendaftaranStatus({ idDokumen, status, actor, ip = '127.0.0.1' }) {
-        const result = await dokumenRepository.updateDokumenPendaftaranStatus({ idDokumen, status });
+    async updateDokumenPendaftaranStatus({ idDokumen, jenisSidang, status, actor, ip = '127.0.0.1' }) {
+        const result = await dokumenRepository.updateDokumenPendaftaranStatus({
+            idDokumen,
+            jenisSidang,
+            status
+        });
 
         if (result.outcome === 'NOT_FOUND') {
             throw new AppError('Dokumen pendaftaran tidak ditemukan', 404, 'ERR-DAT-01');

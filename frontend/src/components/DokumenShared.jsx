@@ -84,7 +84,7 @@ export function useDocumentViewer(onNotify) {
     });
 
     try {
-      const { blob } = await authApi.fetchDokumenFileBlob(kind, id, "inline");
+      const { blob } = await authApi.fetchDokumenFileBlob(kind, id, "inline", doc.jenis_sidang || "");
       const pdfBlob = new Blob([blob], { type: "application/pdf" });
       const blobUrl = URL.createObjectURL(pdfBlob);
       setPreviewState((prev) => ({
@@ -100,11 +100,11 @@ export function useDocumentViewer(onNotify) {
 
   const downloadDocument = async (kind, doc) => {
     const id = doc.id_dokumen ?? doc.id_rekognisi;
-    const key = `${kind}-${id}`;
+    const key = `${kind}-${doc.jenis_sidang || ""}-${id}`;
     if (downloadingKey === key) return;
     setDownloadingKey(key);
     try {
-      const { blob } = await authApi.fetchDokumenFileBlob(kind, id, "download");
+      const { blob } = await authApi.fetchDokumenFileBlob(kind, id, "download", doc.jenis_sidang || "");
       const blobUrl = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = blobUrl;
@@ -198,7 +198,7 @@ export function PdfPreviewModal({ previewState, onClose }) {
 }
 
 /**
- * Tabel daftar dokumen terunggah beserta aksi Lihat (PDF), Unduh, dan Hapus.
+ * Tabel daftar dokumen terunggah beserta aksi Lihat (PDF), Unduh, Upload Ulang (jika reject), dan Hapus.
  */
 export function DokumenListTable({
   title,
@@ -214,6 +214,7 @@ export function DokumenListTable({
   viewer,
   onDelete,
   deletingId = null,
+  onReupload = null,
 }) {
   const [confirmId, setConfirmId] = useState(null);
   const hasStatusCol = showStatus || Boolean(onUpdateStatus);
@@ -261,18 +262,20 @@ export function DokumenListTable({
             ) : (
               documents.map((doc) => {
                 const docId = doc.id_dokumen ?? doc.id_rekognisi;
+                const docRowKey = `${kind}-${doc.jenis_sidang || ""}-${docId}`;
                 const extLower = String(doc.ekstensi_file || "").toLowerCase();
                 const isPdf = extLower === "pdf";
                 const isAvailable = doc.file_exists !== false;
-                const isDownloading = viewer?.downloadingKey === `${kind}-${docId}`;
-                const isDeleting = deletingId === docId;
+                const isDownloading = viewer?.downloadingKey === docRowKey;
+                const isDeleting = deletingId === docRowKey || deletingId === docId;
                 const statusVal = String(doc.status || "").trim().toLowerCase();
                 const statusBerkasVal = String(doc.status_berkas || "").trim().toLowerCase();
-                const statusTargetId = docId;
-                const isUpdatingStatus = Boolean(statusTargetId) && updatingStatusId === statusTargetId;
+                const isUpdatingStatus =
+                  Boolean(docId) && (updatingStatusId === docRowKey || updatingStatusId === docId);
+                const isRejected = statusVal === "reject";
 
                 return (
-                  <tr key={docId} className="transition-colors hover:bg-slate-50/60">
+                  <tr key={docRowKey} className="transition-colors hover:bg-slate-50/60">
                     <td className="px-5 py-3.5 align-top">
                       <div className="flex min-w-[220px] max-w-[280px] items-start gap-2.5">
                         <FileText size={16} className="mt-0.5 shrink-0 text-sky-600" />
@@ -406,8 +409,19 @@ export function DokumenListTable({
                           <Download size={13} />
                           <span>{isDownloading ? "..." : "Unduh"}</span>
                         </button>
+                        {onReupload && isRejected && (
+                          <button
+                            type="button"
+                            onClick={() => onReupload(doc)}
+                            title="Upload ulang dokumen yang ditolak"
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 font-semibold text-amber-700 transition-colors hover:bg-amber-100"
+                          >
+                            <FileText size={13} />
+                            <span>Upload Ulang</span>
+                          </button>
+                        )}
                         {onDelete && (
-                          confirmId === docId ? (
+                          confirmId === docRowKey ? (
                             <div className="inline-flex items-center gap-1">
                               <button
                                 type="button"
@@ -432,7 +446,7 @@ export function DokumenListTable({
                           ) : (
                             <button
                               type="button"
-                              onClick={() => setConfirmId(docId)}
+                              onClick={() => setConfirmId(docRowKey)}
                               title="Hapus dokumen"
                               className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 font-semibold text-rose-700 transition-colors hover:bg-rose-100"
                             >

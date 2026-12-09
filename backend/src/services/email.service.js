@@ -1,5 +1,16 @@
 const nodemailer = require('nodemailer');
 
+/**
+ * Email Service
+ * 
+ * Service ini HANYA digunakan untuk fitur forgot password (reset password).
+ * Fitur pesan internal (menu Pesan) TIDAK menggunakan email notification,
+ * sepenuhnya dikelola oleh backend melalui database (tabel Pesan).
+ * 
+ * Konfigurasi SMTP diperlukan untuk fitur forgot password agar email konfirmasi
+ * reset password dapat dikirim ke pengguna.
+ */
+
 function escapeHtml(str) {
     return String(str || '')
         .replace(/&/g, '&amp;')
@@ -73,7 +84,11 @@ class EmailService {
     }
 
     /**
-     * Mengirim notifikasi/salinan pesan keluar ke email penerima melalui SMTP.
+     * [DEPRECATED - TIDAK DIGUNAKAN LAGI]
+     * Method ini tidak lagi digunakan. Fitur pesan internal sepenuhnya dikelola
+     * melalui database (tabel Pesan) tanpa notifikasi email.
+     * 
+     * Disisakan untuk backward compatibility jika ada kode lama yang masih referensi.
      */
     async sendPesanNotification({
         toEmail,
@@ -84,48 +99,12 @@ class EmailService {
         subject,
         body
     }) {
-        const safeBodyHtml = escapeHtml(body).replace(/\r?\n/g, '<br/>');
-
-        return this.sendWithSmtp((cfg) => ({
-            from: cfg.from,
-            to: toEmail,
-            replyTo: senderEmail || undefined,
-            subject: `[SI-Penjadwalan TA] ${subject}`,
-            text: [
-                `Halo ${toName || toEmail},`,
-                '',
-                'Anda menerima pesan baru melalui Sistem Informasi Penjadwalan Tugas Akhir.',
-                `Pengirim : ${senderName} (${senderEmail}) [${senderRole}]`,
-                `Subjek   : ${subject}`,
-                '',
-                'Isi Pesan:',
-                body,
-                '',
-                '---',
-                'Silakan login ke aplikasi SI-Penjadwalan TA untuk membalas pesan ini.'
-            ].join('\n'),
-            html: `
-                <div style="font-family: Arial, sans-serif; color: #0f172a; line-height: 1.6; max-width: 600px;">
-                    <h2 style="color: #0284c7; margin-bottom: 8px;">Pesan Baru — SI Penjadwalan TA UNS</h2>
-                    <p>Halo <strong>${escapeHtml(toName || toEmail)}</strong>,</p>
-                    <p>Anda menerima pesan baru melalui aplikasi:</p>
-                    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 16px; margin: 14px 0;">
-                        <p style="margin: 0 0 6px 0; font-size: 13px; color: #475569;">
-                            <strong>Pengirim:</strong> ${escapeHtml(senderName)} (${escapeHtml(senderEmail)}) &bull; ${escapeHtml(senderRole)}
-                        </p>
-                        <p style="margin: 0 0 12px 0; font-size: 13px; color: #475569;">
-                            <strong>Subjek:</strong> ${escapeHtml(subject)}
-                        </p>
-                        <div style="border-top: 1px solid #e2e8f0; padding-top: 10px; font-size: 14px; color: #0f172a;">
-                            ${safeBodyHtml}
-                        </div>
-                    </div>
-                    <p style="font-size: 12px; color: #64748b;">
-                        Balas pesan melalui menu <strong>Pesan</strong> di aplikasi SI Penjadwalan TA.
-                    </p>
-                </div>
-            `
-        }), 'notifikasi pesan');
+        console.warn('[DEPRECATED] sendPesanNotification tidak lagi digunakan. Pesan internal tidak mengirim email notification.');
+        return {
+            sent: false,
+            skipped: true,
+            reason: 'Fitur pesan internal tidak menggunakan email notification (dikelola sepenuhnya oleh database).'
+        };
     }
 
     /**

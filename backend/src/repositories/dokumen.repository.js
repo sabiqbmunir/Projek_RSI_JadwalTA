@@ -1,24 +1,18 @@
 const { getPool, getSql } = require('../config/database');
 const { deleteStoredFileIfExists } = require('../utils/fileStorage');
+const { PENDAFTARAN_TABLE_MAP, resolvePendaftaranTables } = require('../utils/berkasTables');
 
-const STATUS_TABLES = {
-    dokumen: {
-        table: 'Dokumen_Pendaftaran',
-        idCol: 'id_dokumen',
-        statusType: 'NVarChar',
-        statusLen: 30,
-        selectCols: 'id_dokumen, id_berkas, jenis_dokumen, nama_file, [status]',
-        outCols: 'INSERTED.id_dokumen, INSERTED.id_berkas, INSERTED.jenis_dokumen, INSERTED.nama_file, INSERTED.[status]'
-    },
-    rekognisi: {
-        table: 'Rekognisi',
-        idCol: 'id_rekognisi',
-        statusType: 'VarChar',
-        statusLen: 10,
-        selectCols: 'id_rekognisi, nim, nama_file, [status]',
-        outCols: 'INSERTED.id_rekognisi, INSERTED.nim, INSERTED.nama_file, INSERTED.[status]'
-    }
+const REKOGNISI_STATUS_SPEC = {
+    table: 'dbo.Rekognisi',
+    idCol: 'id_rekognisi',
+    statusType: 'VarChar',
+    statusLen: 10,
+    selectCols: 'id_rekognisi, nim, nama_file, [status]',
+    outCols: 'INSERTED.id_rekognisi, INSERTED.nim, INSERTED.nama_file, INSERTED.[status]'
 };
+
+const DOKUMEN_SELECT_COLS = 'id_dokumen, id_berkas, jenis_dokumen, nama_file, [status]';
+const DOKUMEN_OUT_COLS = 'INSERTED.id_dokumen, INSERTED.id_berkas, INSERTED.jenis_dokumen, INSERTED.nama_file, INSERTED.[status]';
 
 class DokumenRepository {
     /**
@@ -63,15 +57,18 @@ class DokumenRepository {
 
         const res = await req.query(`
             SELECT
-                (SELECT COUNT(*) FROM Dokumen_Pendaftaran WHERE lokasi_file = @lokasi_file) +
-                (SELECT COUNT(*) FROM Rekognisi WHERE lokasi_file = @lokasi_file) AS ref_count
+                (SELECT COUNT(*) FROM dbo.Dokumen_Pendaftaran_Sempro WHERE lokasi_file = @lokasi_file) +
+                (SELECT COUNT(*) FROM dbo.Dokumen_Pendaftaran_SidangTA WHERE lokasi_file = @lokasi_file) +
+                (SELECT COUNT(*) FROM dbo.Rekognisi WHERE lokasi_file = @lokasi_file) AS ref_count
         `);
 
         return Number(res.recordset[0]?.ref_count || 0);
     }
 
     /**
-     * Membuat/mengambil id_berkas dan menyimpan metadata Dokumen_Pendaftaran dalam 1 transaksi.
+     * Membuat/mengambil id_berkas dan menyimpan metadata dokumen ke tabel per jenis sidang dalam 1 transaksi atomik.
+     * Jika dokumen dengan jenis_dokumen yang sama sudah ada dan berstatus 'reject', maka dokumen lama akan dihapus
+     * dan diganti dengan dokumen baru (re-upload). Jika sudah ada dan statusnya bukan 'reject', akan mengembalikan error.
      */
     async createDokumenPendaftaran({
         nim,
@@ -82,11 +79,13 @@ class DokumenRepository {
         ekstensiFile,
         ukuranFile
     }) {
+        const tables = resolvePendaftaranTables(jenisSidang);
         const pool = await getPool();
         const sql = getSql();
         const transaction = new sql.Transaction(pool);
 
         let txStarted = false;
+        let oldFileToDelete = null;
         try {
             await transaction.begin();
             txStarted = true;
@@ -94,21 +93,36 @@ class DokumenRepository {
             // Pastikan NIM mahasiswa terdaftar
             const mhsReq = new sql.Request(transaction);
             mhsReq.input('nim', sql.VarChar(15), nim);
-            const mhsRes = await mhsReq.query(`SELECT nim FROM Mahasiswa WHERE nim = @nim`);
+            const mhsRes = await mhsReq.query(`SELECT nim FROM dbo.Mahasiswa WHERE nim = @nim`);
             if (mhsRes.recordset.length === 0) {
                 await transaction.rollback();
                 txStarted = false;
                 return { outcome: 'MAHASISWA_NOT_FOUND' };
             }
 
-            // Cari atau buat header Berkas_Pendaftaran untuk (nim, jenis_sidang)
+            // Kunci per (tabel_berkas, nim) dalam transaksi agar upload bersamaan tidak membuat header ganda
+            const lockReq = new sql.Request(transaction);
+            lockReq.input('lock_res', sql.NVarChar(255), `${tables.berkasTable}:${nim}`);
+            const lockRes = await lockReq.query(`
+                DECLARE @rc INT;
+                EXEC @rc = sp_getapplock
+                    @Resource = @lock_res,
+                    @LockMode = 'Exclusive',
+                    @LockOwner = 'Transaction',
+                    @LockTimeout = 10000;
+                SELECT @rc AS lock_rc;
+            `);
+            if (Number(lockRes.recordset[0]?.lock_rc ?? -1) < 0) {
+                throw new Error('Gagal memperoleh kunci transaksi untuk berkas pendaftaran');
+            }
+
+            // Cari atau buat header pada Berkas_Pendaftaran_Sempro / Berkas_Pendaftaran_SidangTA
             const berkasReq = new sql.Request(transaction);
             berkasReq.input('nim', sql.VarChar(15), nim);
-            berkasReq.input('jenis_sidang', sql.NVarChar(20), jenisSidang);
             const berkasRes = await berkasReq.query(`
                 SELECT TOP 1 id_berkas
-                FROM Berkas_Pendaftaran WITH (UPDLOCK, HOLDLOCK)
-                WHERE nim = @nim AND jenis_sidang = @jenis_sidang
+                FROM ${tables.berkasTable} WITH (UPDLOCK, HOLDLOCK)
+                WHERE nim = @nim
                 ORDER BY id_berkas ASC
             `);
 
@@ -116,15 +130,78 @@ class DokumenRepository {
             if (!idBerkas) {
                 const insertBerkasReq = new sql.Request(transaction);
                 insertBerkasReq.input('nim', sql.VarChar(15), nim);
-                insertBerkasReq.input('jenis_sidang', sql.NVarChar(20), jenisSidang);
                 const insBerkasRes = await insertBerkasReq.query(`
-                    INSERT INTO Berkas_Pendaftaran (nim, jenis_sidang)
+                    INSERT INTO ${tables.berkasTable} (nim)
                     OUTPUT INSERTED.id_berkas
-                    VALUES (@nim, @jenis_sidang)
+                    VALUES (@nim)
                 `);
                 idBerkas = insBerkasRes.recordset[0].id_berkas;
             }
 
+            // Kunci per (tabel_dokumen, id_berkas, jenis_dokumen) untuk mencegah race condition saat re-upload
+            const docLockReq = new sql.Request(transaction);
+            docLockReq.input('doc_lock_res', sql.NVarChar(255), `${tables.dokumenTable}:${idBerkas}:${jenisDokumen}`);
+            const docLockRes = await docLockReq.query(`
+                DECLARE @rc INT;
+                EXEC @rc = sp_getapplock
+                    @Resource = @doc_lock_res,
+                    @LockMode = 'Exclusive',
+                    @LockOwner = 'Transaction',
+                    @LockTimeout = 10000;
+                SELECT @rc AS lock_rc;
+            `);
+            if (Number(docLockRes.recordset[0]?.lock_rc ?? -1) < 0) {
+                throw new Error('Gagal memperoleh kunci transaksi untuk jenis dokumen');
+            }
+
+            // Cek apakah sudah ada dokumen dengan jenis_dokumen yang sama
+            const checkDocReq = new sql.Request(transaction);
+            checkDocReq.input('id_berkas', sql.Int, idBerkas);
+            checkDocReq.input('jenis_dokumen', sql.NVarChar(50), jenisDokumen);
+            const checkDocRes = await checkDocReq.query(`
+                SELECT
+                    id_dokumen,
+                    jenis_dokumen,
+                    nama_file,
+                    lokasi_file,
+                    [status],
+                    tanggal_upload
+                FROM ${tables.dokumenTable} WITH (UPDLOCK, HOLDLOCK)
+                WHERE id_berkas = @id_berkas AND jenis_dokumen = @jenis_dokumen
+            `);
+
+            let oldDocument = null;
+            let isReupload = false;
+
+            if (checkDocRes.recordset.length > 0) {
+                oldDocument = checkDocRes.recordset[0];
+                const oldStatus = String(oldDocument.status || '').trim().toLowerCase();
+
+                // Jika dokumen lama bukan 'reject', tidak boleh upload ulang
+                if (oldStatus !== 'reject') {
+                    await transaction.rollback();
+                    txStarted = false;
+                    return {
+                        outcome: 'DUPLICATE_DOCUMENT_TYPE',
+                        currentStatus: oldDocument.status,
+                        existingDocument: oldDocument
+                    };
+                }
+
+                // Jika dokumen lama berstatus 'reject', hapus dokumen lama (re-upload)
+                isReupload = true;
+                const delOldReq = new sql.Request(transaction);
+                delOldReq.input('id_dokumen', sql.Int, oldDocument.id_dokumen);
+                await delOldReq.query(`DELETE FROM ${tables.dokumenTable} WHERE id_dokumen = @id_dokumen`);
+
+                // Simpan info file lama untuk dihapus setelah commit
+                const refCount = await this.countFileReferences(transaction, oldDocument.lokasi_file);
+                if (refCount <= 0) {
+                    oldFileToDelete = oldDocument.lokasi_file;
+                }
+            }
+
+            // Insert dokumen baru
             const insDokReq = new sql.Request(transaction);
             insDokReq.input('id_berkas', sql.Int, idBerkas);
             insDokReq.input('jenis_dokumen', sql.NVarChar(50), jenisDokumen);
@@ -134,7 +211,7 @@ class DokumenRepository {
             insDokReq.input('ukuran_file', sql.BigInt, ukuranFile);
 
             const dokRes = await insDokReq.query(`
-                INSERT INTO Dokumen_Pendaftaran (
+                INSERT INTO ${tables.dokumenTable} (
                     id_berkas,
                     jenis_dokumen,
                     nama_file,
@@ -162,19 +239,31 @@ class DokumenRepository {
                 )
             `);
 
-            const berkas = await this._syncBerkasParentStatus(transaction, idBerkas);
+            const newDocument = dokRes.recordset[0];
+
+            // Sinkronkan status berkas induk
+            const berkas = await this._syncBerkasParentStatus(transaction, tables.jenisSidang, idBerkas);
 
             await transaction.commit();
             txStarted = false;
 
+            // Setelah commit berhasil, hapus file fisik lama (jika ada)
+            if (oldFileToDelete) {
+                await deleteStoredFileIfExists(oldFileToDelete).catch((err) => {
+                    console.error(`Gagal menghapus file fisik lama ${oldFileToDelete}:`, err.message);
+                });
+            }
+
             return {
-                outcome: 'SUCCESS',
+                outcome: isReupload ? 'REUPLOADED' : 'SUCCESS',
                 record: {
-                    ...dokRes.recordset[0],
+                    ...newDocument,
                     nim,
-                    jenis_sidang: jenisSidang,
+                    jenis_sidang: tables.jenisSidang,
                     status_berkas: berkas.status
-                }
+                },
+                oldDocument: isReupload ? oldDocument : null,
+                physicalDeleted: isReupload ? Boolean(oldFileToDelete) : false
             };
         } catch (err) {
             if (txStarted) {
@@ -255,7 +344,8 @@ class DokumenRepository {
     }
 
     /**
-     * Mengambil daftar Dokumen_Pendaftaran sesuai hak akses pengguna.
+     * Mengambil daftar dokumen pendaftaran sesuai hak akses pengguna.
+     * Jika jenisSidang dipilih, langsung mengarah ke tabel terkait; jika kosong, digabung via UNION ALL.
      */
     async listDokumenPendaftaran({ role, actorNim, actorNip, nim, jenisSidang, jenisDokumen }) {
         const pool = await getPool();
@@ -271,12 +361,12 @@ class DokumenRepository {
                 req.input('actor_nip', sql.VarChar(25), actorNip || '');
                 where.push(`(
                     EXISTS (
-                        SELECT 1 FROM Pembimbing p
+                        SELECT 1 FROM dbo.Pembimbing p
                         WHERE p.nim = bp.nim AND p.nip = @actor_nip AND LOWER(p.[status]) = 'disetujui'
                     )
                     OR EXISTS (
-                        SELECT 1 FROM Menguji mg
-                        JOIN Jadwal j ON mg.id_jadwal = j.id_jadwal
+                        SELECT 1 FROM dbo.Menguji mg
+                        JOIN dbo.Jadwal j ON mg.id_jadwal = j.id_jadwal
                         WHERE j.nim = bp.nim AND mg.nip = @actor_nip
                     )
                 )`);
@@ -287,23 +377,19 @@ class DokumenRepository {
             }
         }
 
-        if (jenisSidang) {
-            req.input('jenis_sidang', sql.NVarChar(20), jenisSidang);
-            where.push('bp.jenis_sidang = @jenis_sidang');
-        }
         if (jenisDokumen) {
             req.input('jenis_dokumen', sql.NVarChar(50), jenisDokumen);
             where.push('dp.jenis_dokumen = @jenis_dokumen');
         }
 
         const whereClause = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
-        const res = await req.query(`
+        const buildBranchQuery = (tables) => `
             SELECT
                 dp.id_dokumen,
                 dp.id_berkas,
                 bp.nim,
                 m.nama AS nama_mahasiswa,
-                bp.jenis_sidang,
+                CAST(N'${tables.jenisSidang}' AS NVARCHAR(20)) AS jenis_sidang,
                 dp.[status] AS status,
                 bp.[status] AS status_berkas,
                 dp.jenis_dokumen,
@@ -312,11 +398,31 @@ class DokumenRepository {
                 dp.ekstensi_file,
                 dp.ukuran_file,
                 dp.tanggal_upload
-            FROM Dokumen_Pendaftaran dp
-            JOIN Berkas_Pendaftaran bp ON dp.id_berkas = bp.id_berkas
-            JOIN Mahasiswa m ON bp.nim = m.nim
+            FROM ${tables.dokumenTable} dp
+            JOIN ${tables.berkasTable} bp ON dp.id_berkas = bp.id_berkas
+            JOIN dbo.Mahasiswa m ON bp.nim = m.nim
             ${whereClause}
-            ORDER BY dp.tanggal_upload DESC, dp.id_dokumen DESC
+        `;
+
+        if (jenisSidang) {
+            const targetTables = resolvePendaftaranTables(jenisSidang);
+            const res = await req.query(`
+                ${buildBranchQuery(targetTables)}
+                ORDER BY dp.tanggal_upload DESC, dp.id_dokumen DESC
+            `);
+            return res.recordset;
+        }
+
+        const unionBranches = Object.values(PENDAFTARAN_TABLE_MAP)
+            .map(buildBranchQuery)
+            .join('\nUNION ALL\n');
+
+        const res = await req.query(`
+            SELECT *
+            FROM (
+                ${unionBranches}
+            ) AS combined_docs
+            ORDER BY combined_docs.tanggal_upload DESC, combined_docs.id_dokumen DESC, combined_docs.jenis_sidang ASC
         `);
 
         return res.recordset;
@@ -376,7 +482,8 @@ class DokumenRepository {
         return res.recordset;
     }
 
-    async findDokumenPendaftaranById(idDokumen) {
+    async findDokumenPendaftaranById(idDokumen, jenisSidang) {
+        const tables = resolvePendaftaranTables(jenisSidang);
         const pool = await getPool();
         const sql = getSql();
         const req = pool.request();
@@ -387,7 +494,7 @@ class DokumenRepository {
                 dp.id_dokumen,
                 dp.id_berkas,
                 bp.nim,
-                bp.jenis_sidang,
+                CAST(N'${tables.jenisSidang}' AS NVARCHAR(20)) AS jenis_sidang,
                 dp.[status] AS status,
                 bp.[status] AS status_berkas,
                 dp.jenis_dokumen,
@@ -396,8 +503,8 @@ class DokumenRepository {
                 dp.ekstensi_file,
                 dp.ukuran_file,
                 dp.tanggal_upload
-            FROM Dokumen_Pendaftaran dp
-            JOIN Berkas_Pendaftaran bp ON dp.id_berkas = bp.id_berkas
+            FROM ${tables.dokumenTable} dp
+            JOIN ${tables.berkasTable} bp ON dp.id_berkas = bp.id_berkas
             WHERE dp.id_dokumen = @id_dokumen
         `);
 
@@ -428,9 +535,10 @@ class DokumenRepository {
     }
 
     /**
-     * Menghapus metadata Dokumen_Pendaftaran dan file fisik secara konsisten dalam 1 transaksi.
+     * Menghapus metadata dokumen pendaftaran (per jenis sidang) dan file fisik secara konsisten dalam 1 transaksi.
      */
-    async deleteDokumenPendaftaranAtomic({ idDokumen, actorRole, actorNim }) {
+    async deleteDokumenPendaftaranAtomic({ idDokumen, jenisSidang, actorRole, actorNim }) {
+        const tables = resolvePendaftaranTables(jenisSidang);
         const pool = await getPool();
         const sql = getSql();
         const transaction = new sql.Transaction(pool);
@@ -447,12 +555,12 @@ class DokumenRepository {
                     dp.id_dokumen,
                     dp.id_berkas,
                     bp.nim,
-                    bp.jenis_sidang,
+                    CAST(N'${tables.jenisSidang}' AS NVARCHAR(20)) AS jenis_sidang,
                     dp.jenis_dokumen,
                     dp.nama_file,
                     dp.lokasi_file
-                FROM Dokumen_Pendaftaran dp WITH (UPDLOCK, HOLDLOCK)
-                JOIN Berkas_Pendaftaran bp ON dp.id_berkas = bp.id_berkas
+                FROM ${tables.dokumenTable} dp WITH (UPDLOCK, HOLDLOCK)
+                JOIN ${tables.berkasTable} bp ON dp.id_berkas = bp.id_berkas
                 WHERE dp.id_dokumen = @id_dokumen
             `);
 
@@ -473,14 +581,14 @@ class DokumenRepository {
 
             const delReq = new sql.Request(transaction);
             delReq.input('id_dokumen', sql.Int, idDokumen);
-            await delReq.query(`DELETE FROM Dokumen_Pendaftaran WHERE id_dokumen = @id_dokumen`);
+            await delReq.query(`DELETE FROM ${tables.dokumenTable} WHERE id_dokumen = @id_dokumen`);
 
             let physicalDeleted = false;
             if (refCount <= 1) {
                 physicalDeleted = await deleteStoredFileIfExists(record.lokasi_file);
             }
 
-            await this._syncBerkasParentStatus(transaction, record.id_berkas);
+            await this._syncBerkasParentStatus(transaction, tables.jenisSidang, record.id_berkas);
 
             await transaction.commit();
             txStarted = false;
@@ -564,17 +672,18 @@ class DokumenRepository {
     }
 
     /**
-     * Menghitung & menyinkronkan kolom status tabel Berkas_Pendaftaran:
+     * Menghitung & menyinkronkan kolom status berkas induk (Berkas_Pendaftaran_Sempro / Berkas_Pendaftaran_SidangTA):
      * - 'approve' hanya jika minimal 1 dokumen Pendaftaran (semua 'approve') DAN minimal 1 dokumen Turnitin (semua 'approve').
      * - 'reject' jika salah satu belum di-approve / di-reject / belum lengkap.
      */
-    async _syncBerkasParentStatus(transaction, idBerkas) {
+    async _syncBerkasParentStatus(transaction, jenisSidang, idBerkas) {
+        const tables = resolvePendaftaranTables(jenisSidang);
         const sql = getSql();
         const docsReq = new sql.Request(transaction);
         docsReq.input('id_berkas', sql.Int, idBerkas);
         const docsRes = await docsReq.query(`
             SELECT id_dokumen, jenis_dokumen, [status]
-            FROM Dokumen_Pendaftaran WITH (UPDLOCK, HOLDLOCK)
+            FROM ${tables.dokumenTable} WITH (UPDLOCK, HOLDLOCK)
             WHERE id_berkas = @id_berkas
         `);
 
@@ -597,18 +706,22 @@ class DokumenRepository {
         updReq.input('id_berkas', sql.Int, idBerkas);
         updReq.input('status', sql.VarChar(10), nextBerkasStatus);
         const updRes = await updReq.query(`
-            UPDATE Berkas_Pendaftaran
+            UPDATE ${tables.berkasTable}
             SET [status] = @status
-            OUTPUT INSERTED.id_berkas, INSERTED.nim, INSERTED.jenis_sidang, INSERTED.[status]
+            OUTPUT INSERTED.id_berkas, INSERTED.nim, INSERTED.[status]
             WHERE id_berkas = @id_berkas
         `);
 
-        const berkasRow = updRes.recordset[0] || { id_berkas: idBerkas, status: nextBerkasStatus };
-        if (berkasRow.nim && berkasRow.jenis_sidang) {
+        const berkasRow = {
+            ...(updRes.recordset[0] || { id_berkas: idBerkas, status: nextBerkasStatus }),
+            jenis_sidang: tables.jenisSidang
+        };
+
+        if (berkasRow.nim) {
             await this._syncStatusSidangFromBerkas(
                 transaction,
                 berkasRow.nim,
-                berkasRow.jenis_sidang,
+                tables.jenisSidang,
                 berkasRow.status
             );
         }
@@ -617,7 +730,7 @@ class DokumenRepository {
     }
 
     /**
-     * Menyinkronkan status di tabel Status_Sidang mengikuti status Berkas_Pendaftaran:
+     * Menyinkronkan status di tabel Status_Sidang mengikuti status berkas pendaftaran per jenis sidang:
      * - 'approve' -> 'Sedang Mengikuti Sempro' / 'Sedang Mengikuti Sidang Akhir'
      * - selain 'approve' ('reject' / pending / Diproses) -> 'Belum Mengikuti Sidang'
      * Catatan: Tidak menimpa status final ('Lulus ...' / 'Tidak Lulus ...') yang sudah diputuskan SuperAdmin.
@@ -669,11 +782,22 @@ class DokumenRepository {
     }
 
     /**
-     * Helper terpadu untuk memperbarui kolom status ('approve' / 'reject') pada Dokumen_Pendaftaran atau Rekognisi.
-     * Khusus Dokumen_Pendaftaran, otomatis menyinkronkan status induk Berkas_Pendaftaran.
+     * Helper terpadu untuk memperbarui kolom status ('approve' / 'reject') pada dokumen pendaftaran atau Rekognisi.
+     * Khusus dokumen pendaftaran, otomatis menyinkronkan status berkas induk pada tabel jenis sidang terkait.
      */
-    async _updateApprovalStatus(targetKey, idValue, status) {
-        const cfg = STATUS_TABLES[targetKey];
+    async _updateApprovalStatus({ targetKey, idValue, jenisSidang = null, status }) {
+        const pendaftaranTables = targetKey === 'dokumen' ? resolvePendaftaranTables(jenisSidang) : null;
+        const cfg = targetKey === 'dokumen'
+            ? {
+                table: pendaftaranTables.dokumenTable,
+                idCol: 'id_dokumen',
+                statusType: 'NVarChar',
+                statusLen: 30,
+                selectCols: DOKUMEN_SELECT_COLS,
+                outCols: DOKUMEN_OUT_COLS
+            }
+            : REKOGNISI_STATUS_SPEC;
+
         const pool = await getPool();
         const sql = getSql();
         const transaction = new sql.Transaction(pool);
@@ -712,7 +836,12 @@ class DokumenRepository {
             const updatedRecord = updRes.recordset[0];
             let berkas = null;
             if (targetKey === 'dokumen') {
-                berkas = await this._syncBerkasParentStatus(transaction, updatedRecord.id_berkas);
+                berkas = await this._syncBerkasParentStatus(
+                    transaction,
+                    pendaftaranTables.jenisSidang,
+                    updatedRecord.id_berkas
+                );
+                updatedRecord.jenis_sidang = pendaftaranTables.jenisSidang;
             }
 
             await transaction.commit();
@@ -732,12 +861,21 @@ class DokumenRepository {
         }
     }
 
-    async updateDokumenPendaftaranStatus({ idDokumen, status }) {
-        return await this._updateApprovalStatus('dokumen', idDokumen, status);
+    async updateDokumenPendaftaranStatus({ idDokumen, jenisSidang, status }) {
+        return await this._updateApprovalStatus({
+            targetKey: 'dokumen',
+            idValue: idDokumen,
+            jenisSidang,
+            status
+        });
     }
 
     async updateRekognisiStatus({ idRekognisi, status }) {
-        return await this._updateApprovalStatus('rekognisi', idRekognisi, status);
+        return await this._updateApprovalStatus({
+            targetKey: 'rekognisi',
+            idValue: idRekognisi,
+            status
+        });
     }
 }
 

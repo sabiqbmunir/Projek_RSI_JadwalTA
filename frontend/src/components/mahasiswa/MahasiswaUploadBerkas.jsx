@@ -226,6 +226,12 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
   const [documents, setDocuments] = useState([]);
   const [loadingDocs, setLoadingDocs] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
+  const [reuploadModalOpen, setReuploadModalOpen] = useState(false);
+  const [reuploadTarget, setReuploadTarget] = useState(null);
+  const [reuploadFile, setReuploadFile] = useState(null);
+  const [reuploadError, setReuploadError] = useState("");
+  const [reuploadStatus, setReuploadStatus] = useState("idle");
+  const reuploadInputRef = useRef(null);
   const viewer = useDocumentViewer(onNotify);
 
   const loadDocuments = useCallback(async () => {
@@ -249,9 +255,11 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
   }, [loadDocuments]);
 
   const handleDeleteDocument = async (doc) => {
-    setDeletingId(doc.id_dokumen);
+    const targetJenisSidang = doc.jenis_sidang || info.jenisSidang;
+    const actionKey = `pendaftaran-${targetJenisSidang}-${doc.id_dokumen}`;
+    setDeletingId(actionKey);
     try {
-      const res = await authApi.deleteDokumenPendaftaran(doc.id_dokumen);
+      const res = await authApi.deleteDokumenPendaftaran(doc.id_dokumen, targetJenisSidang);
       await loadDocuments();
       if (onNotify) onNotify(res?.message || `Dokumen "${doc.nama_file}" berhasil dihapus.`);
     } catch (err) {
@@ -264,6 +272,73 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
   const handleDownloadTemplate = () => {
     if (onNotify) {
       onNotify(`${info.template} (.docx) berhasil diunduh!`);
+    }
+  };
+
+  const openReuploadModal = (doc) => {
+    setReuploadTarget(doc);
+    setReuploadFile(null);
+    setReuploadError("");
+    setReuploadStatus("idle");
+    setReuploadModalOpen(true);
+  };
+
+  const closeReuploadModal = () => {
+    setReuploadModalOpen(false);
+    setReuploadTarget(null);
+    setReuploadFile(null);
+    setReuploadError("");
+    setReuploadStatus("idle");
+    if (reuploadInputRef.current) reuploadInputRef.current.value = "";
+  };
+
+  const pickReuploadFile = (f) => {
+    if (!f) return;
+    const validationErr = validateClientDocumentFile(f);
+    if (validationErr) {
+      setReuploadError(validationErr);
+      return;
+    }
+    setReuploadError("");
+    setReuploadStatus("idle");
+    setReuploadFile(f);
+  };
+
+  const handleReuploadSubmit = async () => {
+    if (!reuploadFile) {
+      setReuploadError("Pilih file terlebih dahulu.");
+      return;
+    }
+    if (!reuploadTarget) {
+      setReuploadError("Target dokumen tidak valid.");
+      return;
+    }
+
+    const validationErr = validateClientDocumentFile(reuploadFile);
+    if (validationErr) {
+      setReuploadError(validationErr);
+      return;
+    }
+
+    setReuploadError("");
+    setReuploadStatus("uploading");
+    try {
+      const res = await authApi.uploadDokumenPendaftaran({
+        file: reuploadFile,
+        jenis_sidang: reuploadTarget.jenis_sidang || info.jenisSidang,
+        jenis_dokumen: reuploadTarget.jenis_dokumen,
+      });
+      setReuploadStatus("done");
+      closeReuploadModal();
+      await loadDocuments();
+      if (onNotify) {
+        onNotify(res?.message || `Dokumen "${reuploadTarget.jenis_dokumen}" berhasil diupload ulang! Dokumen lama telah dihapus.`);
+      }
+    } catch (err) {
+      setReuploadStatus("idle");
+      const msg = err?.message || "Gagal mengupload ulang dokumen ke server.";
+      setReuploadError(msg);
+      if (onNotify) onNotify(msg);
     }
   };
 
@@ -323,7 +398,7 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
 
       <DokumenListTable
         title={`Daftar Dokumen Terunggah (${info.jenisSidang})`}
-        subtitle="Klik Lihat untuk membuka preview PDF di aplikasi, Unduh untuk mengunduh PDF/DOC/DOCX, atau Hapus untuk menghapus file."
+        subtitle="Klik Lihat untuk membuka preview PDF di aplikasi, Unduh untuk mengunduh PDF/DOC/DOCX, Upload Ulang untuk mengganti dokumen yang ditolak, atau Hapus untuk menghapus file."
         documents={documents}
         loading={loadingDocs}
         kind="pendaftaran"
@@ -331,9 +406,105 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
         viewer={viewer}
         onDelete={handleDeleteDocument}
         deletingId={deletingId}
+        onReupload={openReuploadModal}
       />
 
       <PdfPreviewModal previewState={viewer.previewState} onClose={viewer.closePreview} />
+
+      {/* Re-upload Modal */}
+      {reuploadModalOpen && reuploadTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+          onClick={closeReuploadModal}
+        >
+          <div
+            className="flex w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="border-b border-slate-200 bg-slate-50 px-6 py-4">
+              <h3 className="text-base font-bold text-slate-900">Upload Ulang Dokumen</h3>
+              <p className="mt-1 text-xs text-slate-500">
+                Dokumen lama akan dihapus dan diganti dengan file baru
+              </p>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                <p className="font-semibold">Dokumen yang akan diganti:</p>
+                <p className="mt-1 font-mono text-[11px]">{reuploadTarget.nama_file}</p>
+                <p className="mt-0.5">
+                  <span className="font-semibold">Kategori:</span> {reuploadTarget.jenis_dokumen}
+                </p>
+                <p className="mt-0.5">
+                  <span className="font-semibold">Status:</span>{" "}
+                  <span className="rounded bg-rose-100 px-1.5 py-0.5 font-semibold text-rose-700">
+                    Rejected
+                  </span>
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-2">
+                  Pilih File Baru (PDF, DOC, atau DOCX)
+                </label>
+                <input
+                  ref={reuploadInputRef}
+                  type="file"
+                  accept=".pdf,.doc,.docx"
+                  onChange={(e) => pickReuploadFile(e.target.files?.[0])}
+                  className="block w-full text-xs text-slate-700 file:mr-4 file:rounded-lg file:border-0 file:bg-sky-50 file:px-4 file:py-2 file:text-xs file:font-semibold file:text-sky-700 hover:file:bg-sky-100"
+                />
+              </div>
+
+              {reuploadFile && (
+                <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                  <FileText size={18} className="shrink-0 text-sky-600" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-semibold text-slate-800">{reuploadFile.name}</p>
+                    <p className="text-[11px] text-slate-500">{formatDocSize(reuploadFile.size)}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReuploadFile(null);
+                      if (reuploadInputRef.current) reuploadInputRef.current.value = "";
+                    }}
+                    className="rounded-lg p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              )}
+
+              {reuploadError && (
+                <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs font-semibold text-red-600">
+                  <AlertCircle size={15} className="shrink-0" />
+                  <span>{reuploadError}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4">
+              <button
+                type="button"
+                onClick={closeReuploadModal}
+                disabled={reuploadStatus === "uploading"}
+                className="flex-1 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleReuploadSubmit}
+                disabled={reuploadStatus === "uploading" || !reuploadFile}
+                className="flex-1 rounded-lg bg-[#0587c8] px-4 py-2.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+              >
+                {reuploadStatus === "uploading" ? "Mengunggah..." : "Upload Sekarang"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

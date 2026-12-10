@@ -125,3 +125,5 @@ npm run dev
 4. Coba registrasi akun Mahasiswa baru di menu **Register** (`/register/mahasiswa`).
 5. Coba registrasi akun Dosen baru di menu **Register Dosen** (`/register/dosen`).
 6. Masuk sebagai Admin Divisi TA dan lihat tab **Riwayat Audit Log** untuk melihat seluruh pencatatan login dan registrasi yang dibuat secara otomatis oleh database triggers.
+
+- Dukungan pendaftaran program studi S1 Informatika PSDKU dan dropdown notifikasi pesan pada topbar.

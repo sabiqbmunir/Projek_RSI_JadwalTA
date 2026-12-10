@@ -1,0 +1,96 @@
+const topikSkripsiRepository = require('../repositories/topikSkripsi.repository');
+
+class AppError extends Error {
+    constructor(message, statusCode = 400, errorCode = null) {
+        super(message);
+        this.statusCode = statusCode;
+        this.errorCode = errorCode;
+        this.isOperational = true;
+    }
+}
+
+// Daftar kepakaran yang diperbolehkan (sesuai dengan sistem)
+const ALLOWED_KEPAKARAN = [
+    'ISHC',
+    'CSE',
+    'DIKE',
+    'Cyber Security',
+    'Enterprise Architecture',
+    'Machine Learning',
+    'Data Science',
+    'Software Engineering',
+    'Network Engineering',
+    'Information Systems'
+];
+
+class TopikSkripsiService {
+    /**
+     * Mendapatkan daftar mahasiswa beserta topik kepakaran mereka.
+     * Untuk ditampilkan di dashboard dosen.
+     */
+    async getMahasiswaWithTopik(filters) {
+        const page = parseInt(filters.page) || 1;
+        const per_page = parseInt(filters.per_page) || 15;
+        const search = filters.search || '';
+
+        const result = await topikSkripsiRepository.getMahasiswaWithTopik({
+            page,
+            per_page,
+            search
+        });
+
+        return {
+            data: result.data,
+            pagination: {
+                page,
+                per_page,
+                total: result.total,
+                total_pages: Math.ceil(result.total / per_page)
+            }
+        };
+    }
+
+    /**
+     * Update atau insert topik kepakaran mahasiswa.
+     * Hanya dosen yang bisa melakukan ini dari dashboard.
+     */
+    async updateTopikSkripsi(nim, topik) {
+        // Validasi topik harus dari daftar yang diperbolehkan
+        if (!ALLOWED_KEPAKARAN.includes(topik)) {
+            throw new AppError(
+                `Kepakaran tidak valid. Pilihan yang tersedia: ${ALLOWED_KEPAKARAN.join(', ')}`,
+                400,
+                'ERR-TOPIK-01'
+            );
+        }
+
+        // Validasi NIM tidak boleh kosong
+        if (!nim || nim.trim() === '') {
+            throw new AppError('NIM mahasiswa tidak boleh kosong', 400, 'ERR-TOPIK-02');
+        }
+
+        const result = await topikSkripsiRepository.upsertTopikSkripsi(nim, topik);
+        return result;
+    }
+
+    /**
+     * Mendapatkan daftar kepakaran yang tersedia.
+     */
+    getAvailableKepakaran() {
+        return ALLOWED_KEPAKARAN;
+    }
+
+    /**
+     * Mendapatkan topik kepakaran mahasiswa berdasarkan NIM.
+     */
+    async getTopikByNim(nim) {
+        if (!nim || nim.trim() === '') {
+            throw new AppError('NIM mahasiswa tidak boleh kosong', 400, 'ERR-TOPIK-02');
+        }
+
+        const topik = await topikSkripsiRepository.getTopikByNim(nim);
+        return topik;
+    }
+}
+
+module.exports = new TopikSkripsiService();

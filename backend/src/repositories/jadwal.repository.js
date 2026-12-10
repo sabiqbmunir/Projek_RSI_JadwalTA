@@ -43,15 +43,20 @@ async function ambilData({
     return r.query(text);
   };
 
-  // Hanya mahasiswa dengan berkas pendaftaran berstatus 'approve' yang boleh dijadwalkan
-  const [mhs, jadwalAda, pemb, dsn, kpk, rng, kosong, terpakai] = await Promise.all([
+  // Hanya mahasiswa dengan berkas pendaftaran berstatus 'approve' (Sempro / Sidang TA) yang boleh dijadwalkan
+  const [mhs, jadwalAda, pemb, dsn, kpk, rng, kosong, kosongRuangan, terpakai] = await Promise.all([
     q(`SELECT m.nim, m.nama, bp.jenis_sidang, bp.[status] AS status_berkas, t.topik
        FROM dbo.Mahasiswa m
-       INNER JOIN dbo.Berkas_Pendaftaran bp ON bp.nim = m.nim
+       INNER JOIN (
+           SELECT id_berkas, nim, [status], CAST(N'Sempro' AS NVARCHAR(20)) AS jenis_sidang, 1 AS sort_order
+           FROM dbo.Berkas_Pendaftaran_Sempro
+           UNION ALL
+           SELECT id_berkas, nim, [status], CAST(N'Sidang TA' AS NVARCHAR(20)) AS jenis_sidang, 2 AS sort_order
+           FROM dbo.Berkas_Pendaftaran_SidangTA
+       ) bp ON bp.nim = m.nim
        LEFT JOIN dbo.Topik_Skripsi t ON t.nim = m.nim
        WHERE LOWER(LTRIM(RTRIM(ISNULL(bp.[status], '')))) = 'approve'
-         AND bp.jenis_sidang IS NOT NULL
-       ORDER BY m.nim ASC, CASE WHEN bp.jenis_sidang = N'Sempro' THEN 1 ELSE 2 END ASC, bp.id_berkas ASC`),
+       ORDER BY m.nim ASC, bp.sort_order ASC, bp.id_berkas ASC`),
     q(`SELECT nim, jenis_sidang FROM dbo.Jadwal`),
     q(`SELECT nim, nip FROM dbo.Pembimbing WHERE [status] = N'Disetujui' ORDER BY tanggal_pengajuan, nip`),
     q(`SELECT nip, nama FROM dbo.Dosen`),
@@ -61,6 +66,11 @@ async function ambilData({
        FROM dbo.Jadwal_Kosong_Dosen d
        JOIN dbo.Jadwal_Kosong_Sesi s ON s.id_jadwal_kosong = d.id_jadwal_kosong
        WHERE d.hari_tanggal BETWEEN CAST(@a AS DATE) AND CAST(@b AS DATE)`,
+      { a: tanggalAwal, b: tanggalAkhir }),
+    q(`SELECT kr.id_ruangan, kr.hari_tanggal, s.sesi_jam
+       FROM dbo.Jadwal_Kosong_Ruangan kr
+       JOIN dbo.Jadwal_Kosong_Ruangan_Sesi s ON s.id_jadwal_kosong_ruangan = kr.id_jadwal_kosong_ruangan
+       WHERE kr.hari_tanggal BETWEEN CAST(@a AS DATE) AND CAST(@b AS DATE)`,
       { a: tanggalAwal, b: tanggalAkhir }),
     q(`SELECT j.id_ruangan, j.tanggal, j.jam_mulai, j.jam_selesai, mg.nip
        FROM dbo.Jadwal j
@@ -82,9 +92,15 @@ async function ambilData({
       jenis_sidang: normalisasiJenis(m.jenis_sidang),
       kepakaran: normalisasiKepakaran(m.topik),
       pembimbing: pembMap.get(m.nim) || [],
+      topik: m.topik, // Simpan topik asli untuk validasi
     }))
     .filter((m) => {
       if (!m.jenis_sidang) return false;
+      
+      // CONSTRAINT BARU: Mahasiswa harus memiliki topik kepakaran di tabel Topik_Skripsi
+      // Jika topik kosong/null, mahasiswa tidak boleh masuk antrian penjadwalan
+      if (!m.topik || m.topik.trim() === '') return false;
+      
       const key = `${m.nim}|${m.jenis_sidang}`;
       if (sudah.has(key) || seenCandidates.has(key)) return false;
       seenCandidates.add(key);
@@ -104,6 +120,8 @@ async function ambilData({
     const m = /sesi\s*(\d+)/i.exec(t) || /(\d+)/.exec(t);
     return m ? Number(m[1]) : null;
   };
+  
+  // Ketersediaan dosen
   const ketersediaan = new Map();
   kosong.recordset.forEach((r) => {
     const sesi = parseSesi(r.sesi_jam);
@@ -111,6 +129,16 @@ async function ambilData({
     const key = `${r.nip}|${tglStr(r.hari_tanggal)}`;
     if (!ketersediaan.has(key)) ketersediaan.set(key, new Set());
     ketersediaan.get(key).add(sesi);
+  });
+
+  // Ketersediaan ruangan (dari Google Sheets sync)
+  const ketersediaanRuangan = new Map();
+  kosongRuangan.recordset.forEach((r) => {
+    const sesi = parseSesi(r.sesi_jam);
+    if (!sesi) return;
+    const key = `${r.id_ruangan}|${tglStr(r.hari_tanggal)}`;
+    if (!ketersediaanRuangan.has(key)) ketersediaanRuangan.set(key, new Set());
+    ketersediaanRuangan.get(key).add(sesi);
   });
 
   // Jadwal lama -> tandai semua sesi 1..jumlahSesi yang beririsan dengan [jam_mulai, jam_selesai)
@@ -133,7 +161,7 @@ async function ambilData({
     }
   });
 
-  return { mahasiswa, dosen, ruangan: rng.recordset, ketersediaan, ruanganTerpakai, dosenTerpakai };
+  return { mahasiswa, dosen, ruangan: rng.recordset, ketersediaan, ketersediaanRuangan, ruanganTerpakai, dosenTerpakai };
 }
 
 /** Simpan hasil dalam satu transaksi: Jadwal + Menguji (4 dosen). */

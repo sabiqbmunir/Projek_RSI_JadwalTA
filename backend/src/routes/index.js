@@ -9,6 +9,10 @@ const pesanRoutes = require('./pesan.routes');
 const jadwalRoutes = require('./jadwal.routes');
 const dokumenRoutes = require('./dokumen.routes');
 const nilaiRoutes = require('./nilai.routes');
+const constraintRoutes = require('./constraint.routes');
+const syncRoutes = require('./sync.routes');
+const templateRoutes = require('./template.routes');
+const topikSkripsiRoutes = require('./topikSkripsi.routes');
 
 // Prefix /api/v1/
 router.use('/auth', authRoutes);
@@ -18,6 +22,10 @@ router.use('/pesan', pesanRoutes);
 router.use('/jadwal', jadwalRoutes);
 router.use('/dokumen', dokumenRoutes);
 router.use('/nilai', nilaiRoutes);
+router.use('/constraint', constraintRoutes);
+router.use('/sync', syncRoutes);
+router.use('/templates', templateRoutes);
+router.use('/topik-skripsi', topikSkripsiRoutes);
 router.use('/', userRoutes);
 
 // Root health check endpoint

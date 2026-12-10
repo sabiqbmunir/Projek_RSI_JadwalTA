@@ -9,6 +9,8 @@ import {
   Shield,
   Mail,
   FolderOpen,
+  SlidersHorizontal,
+  Building2,
   LogOut,
   ChevronUp,
   ChevronDown,
@@ -34,7 +36,7 @@ export default function StaffSidebar({
   const isJadwalAdminActive = activeMenu.startsWith("jadwal_") && isRoleAdminTA;
 
   const navItemClass = (isActive) =>
-    `flex w-full items-center gap-4 rounded-xl px-4 py-2.5 text-left text-[15px] font-medium transition-colors ${
+    `flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-[14px] font-medium transition-colors ${
       isActive
         ? "bg-[#45cbf2] font-semibold text-white shadow-sm"
         : "text-slate-600 hover:bg-slate-100"
@@ -50,8 +52,8 @@ export default function StaffSidebar({
       onClick={() => onSelect(id)}
       className={navItemClass(activeMenu === id)}
     >
-      <Icon size={19} strokeWidth={1.8} className={iconClass(activeMenu === id)} />
-      <span>{label}</span>
+      <Icon size={18} strokeWidth={1.8} className={iconClass(activeMenu === id)} />
+      <span className="truncate">{label}</span>
     </button>
   );
 
@@ -92,14 +94,14 @@ export default function StaffSidebar({
                 type="button"
                 onClick={() => setOpenJadwal((v) => !v)}
                 aria-expanded={openJadwal}
-                className={`flex w-full items-center gap-4 rounded-xl px-4 py-2.5 text-left text-[15px] font-medium transition-colors ${
+                className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-[14px] font-medium transition-colors ${
                   isJadwalAdminActive
                     ? "font-semibold text-sky-700"
                     : "text-slate-600 hover:bg-slate-100"
                 }`}
               >
                 <CalendarDays
-                  size={19}
+                  size={18}
                   strokeWidth={1.8}
                   className={isJadwalAdminActive ? "shrink-0 text-sky-600" : "shrink-0 text-slate-500"}
                 />
@@ -115,19 +117,7 @@ export default function StaffSidebar({
                 <ul className="ml-5 mt-1 flex flex-col gap-1 border-l border-slate-200 pl-3">
                   {JADWAL_SUBMENU.map((item) => {
                     const active = activeMenu === item.id;
-                    const renderMenuItem = (id, label, Icon) => (
-    <button
-      key={id}
-      type="button"
-      onClick={() => onSelect(id)}
-      className={navItemClass(activeMenu === id)}
-    >
-      <Icon size={19} strokeWidth={1.8} className={iconClass(activeMenu === id)} />
-      <span>{label}</span>
-    </button>
-  );
-
-  return (
+                    return (
                       <li key={item.id}>
                         <button
                           type="button"
@@ -148,6 +138,8 @@ export default function StaffSidebar({
             </div>
 
             {renderMenuItem("dosen_pembimbing", "Dosen Pembimbing", Users)}
+            {renderMenuItem("constraint_dosen", "Constraint Jadwal Dosen", SlidersHorizontal)}
+            {renderMenuItem("sync_google_sheets", "Jadwal Ruangan", Building2)}
             {renderMenuItem("dokumen_mahasiswa", "Berkas Mahasiswa", FolderOpen)}
             {renderMenuItem("daftar_nilai", "Daftar Nilai & Kelulusan", ClipboardList)}
             {renderMenuItem("input_nilai", "Input Nilai", Award)}
@@ -160,6 +152,7 @@ export default function StaffSidebar({
           <>
             {renderMenuItem("jadwal_ta_dosen", "Jadwal TA", CalendarDays)}
             {renderMenuItem("mahasiswa_bimbingan", "Mahasiswa Bimbingan", Users)}
+            {renderMenuItem("kepakaran_skripsi", "Kepakaran Skripsi", ClipboardList)}
             {renderMenuItem("input_nilai", "Input Nilai", Award)}
           </>
         )}
@@ -173,9 +166,9 @@ export default function StaffSidebar({
         <button
           type="button"
           onClick={onLogout}
-          className="flex w-full items-center gap-4 rounded-xl px-4 py-2.5 text-left text-[15px] font-medium text-slate-600 transition-colors hover:bg-red-50 hover:text-red-600"
+          className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-[14px] font-medium text-slate-600 transition-colors hover:bg-red-50 hover:text-red-600"
         >
-          <LogOut size={19} strokeWidth={1.8} className="text-slate-400" />
+          <LogOut size={18} strokeWidth={1.8} className="text-slate-400" />
           <span>Logout</span>
         </button>
       </div>

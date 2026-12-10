@@ -5,6 +5,9 @@ import StaffProfil from "./StaffProfil.jsx";
 import MahasiswaTopbar from "../mahasiswa/MahasiswaTopbar.jsx";
 import MahasiswaPesan from "../mahasiswa/MahasiswaPesan.jsx";
 import { KEPAKARAN_OPTIONS } from "../../data/kepakaran.js";
+import AdminConstraintDosenViewIntegrated from "./AdminConstraintDosenViewIntegrated.jsx";
+import GoogleSheetSyncPanel from "./GoogleSheetSyncPanel.jsx";
+import KepakaranSkripsiView from "./KepakaranSkripsiView.jsx";
 import {
   AdminAuditLogView,
   AdminDosenView,
@@ -18,6 +21,43 @@ import {
 
 const inputClass =
   "w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-900 outline-none focus:border-[#0ea5e9] focus:ring-4 focus:ring-sky-500/10";
+
+const MAX_HARI_KERJA = 14;
+
+/** Menghitung tanggal akhir (YYYY-MM-DD) dari tanggal mulai + jumlah hari kerja (Senin-Jumat). */
+function hitungTanggalAkhir(tanggalMulai, jumlahHari) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggalMulai || "")) return tanggalMulai || "";
+  const target = Math.max(1, Math.min(MAX_HARI_KERJA, Number(jumlahHari) || 1));
+  const d = new Date(`${tanggalMulai}T00:00:00Z`);
+  let count = 0;
+  let lastIso = tanggalMulai;
+  while (count < target) {
+    const w = d.getUTCDay();
+    if (w !== 0 && w !== 6) {
+      count += 1;
+      lastIso = d.toISOString().slice(0, 10);
+    }
+    if (count < target) d.setUTCDate(d.getUTCDate() + 1);
+  }
+  return lastIso;
+}
+
+/** Menghitung jumlah hari kerja (Senin-Jumat) inklusif di antara tanggalMulai dan tanggalAkhir. */
+function hitungJumlahHariKerja(tanggalMulai, tanggalAkhir) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggalMulai || "") || !/^\d{4}-\d{2}-\d{2}$/.test(tanggalAkhir || "")) {
+    return null;
+  }
+  if (tanggalAkhir < tanggalMulai) return 0;
+  const cur = new Date(`${tanggalMulai}T00:00:00Z`);
+  const end = new Date(`${tanggalAkhir}T00:00:00Z`);
+  let count = 0;
+  while (cur <= end && count <= MAX_HARI_KERJA + 1) {
+    const w = cur.getUTCDay();
+    if (w !== 0 && w !== 6) count += 1;
+    cur.setUTCDate(cur.getUTCDate() + 1);
+  }
+  return count;
+}
 
 /**
  * Dashboard modern untuk Dosen dan Admin Divisi TA (menggantikan layout sidebar gelap lama).
@@ -78,11 +118,61 @@ export default function StaffDashboard({
   const [activeMenu, setActiveMenu] = useState("profil");
   const [genForm, setGenForm] = useState({
     tanggalMulai: "2026-12-07",
+    tanggalAkhir: hitungTanggalAkhir("2026-12-07", 5),
     jumlahHari: 5,
     jumlahSesi: 9,
     jamMulaiPertama: "08:00",
     durasiMenit: 60,
   });
+
+  const handleGenTanggalMulaiChange = (nextMulai) => {
+    setGenForm((prev) => ({
+      ...prev,
+      tanggalMulai: nextMulai,
+      tanggalAkhir: nextMulai ? hitungTanggalAkhir(nextMulai, prev.jumlahHari) : prev.tanggalAkhir,
+    }));
+  };
+
+  const handleGenTanggalAkhirChange = (nextAkhir) => {
+    setGenForm((prev) => {
+      const workDays = hitungJumlahHariKerja(prev.tanggalMulai, nextAkhir);
+      if (workDays === null || workDays === 0) {
+        return { ...prev, tanggalAkhir: nextAkhir };
+      }
+      const clampedDays = Math.min(MAX_HARI_KERJA, Math.max(1, workDays));
+      return {
+        ...prev,
+        tanggalAkhir: nextAkhir,
+        jumlahHari: clampedDays,
+      };
+    });
+  };
+
+  const handleGenJumlahHariChange = (rawValue) => {
+    const nextDays = Math.max(1, Math.min(MAX_HARI_KERJA, Number(rawValue) || 1));
+    setGenForm((prev) => ({
+      ...prev,
+      jumlahHari: nextDays,
+      tanggalAkhir: hitungTanggalAkhir(prev.tanggalMulai, nextDays),
+    }));
+  };
+
+  const genWorkDaysBetween = hitungJumlahHariKerja(genForm.tanggalMulai, genForm.tanggalAkhir);
+  const genDateRangeInvalid =
+    !genForm.tanggalMulai || !genForm.tanggalAkhir || genForm.tanggalAkhir < genForm.tanggalMulai;
+  const genExceedsMaxDays = genWorkDaysBetween !== null && genWorkDaysBetween > MAX_HARI_KERJA;
+
+  const submitGenerateJadwal = (dryRun) => {
+    if (!onGenerateJadwal || genDateRangeInvalid) return;
+    onGenerateJadwal({
+      tanggalMulai: genForm.tanggalMulai,
+      jumlahHari: genForm.jumlahHari,
+      jumlahSesi: genForm.jumlahSesi,
+      jamMulaiPertama: genForm.jamMulaiPertama,
+      durasiMenit: genForm.durasiMenit,
+      dryRun,
+    });
+  };
   const [kepakaranModal, setKepakaranModal] = useState({
     open: false,
     dosen: null,
@@ -188,6 +278,21 @@ export default function StaffDashboard({
             }
           />
         );
+      case "constraint_dosen":
+        return isRoleAdminTA ? (
+          <AdminConstraintDosenViewIntegrated
+            dosenList={dosenList}
+            onNotify={onNotify}
+          />
+        ) : (
+          <StaffProfil currentUser={currentUser} isRoleAdminTA={isRoleAdminTA} />
+        );
+      case "sync_google_sheets":
+        return isRoleAdminTA ? (
+          <GoogleSheetSyncPanel onNotify={onNotify} />
+        ) : (
+          <StaffProfil currentUser={currentUser} isRoleAdminTA={isRoleAdminTA} />
+        );
       case "daftar_nilai":
         return <AdminRekapNilaiView onNotify={onNotify} />;
       case "input_nilai":
@@ -246,6 +351,8 @@ export default function StaffDashboard({
             onRefreshBimbingan={onRefreshBimbingan}
           />
         );
+      case "kepakaran_skripsi":
+        return <KepakaranSkripsiView />;
       case "dokumen_mahasiswa":
         return isRoleAdminTA ? (
           <StaffDokumenView isRoleAdminTA={isRoleAdminTA} onNotify={onNotify} />
@@ -579,14 +686,51 @@ export default function StaffDashboard({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Tanggal Mulai (Senin)
+                  Tanggal Mulai
                 </label>
                 <input
                   type="date"
                   value={genForm.tanggalMulai}
-                  onChange={(e) => setGenForm((prev) => ({ ...prev, tanggalMulai: e.target.value }))}
+                  onChange={(e) => handleGenTanggalMulaiChange(e.target.value)}
                   className={inputClass}
                   required
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Tanggal Akhir
+                </label>
+                <input
+                  type="date"
+                  min={genForm.tanggalMulai || undefined}
+                  value={genForm.tanggalAkhir}
+                  onChange={(e) => handleGenTanggalAkhirChange(e.target.value)}
+                  className={inputClass}
+                  required
+                />
+                {genDateRangeInvalid ? (
+                  <p className="mt-1 text-[11px] font-medium text-rose-600">
+                    Tanggal akhir harus sama atau setelah tanggal mulai.
+                  </p>
+                ) : genExceedsMaxDays ? (
+                  <p className="mt-1 text-[11px] font-medium text-amber-600">
+                    Maksimal {MAX_HARI_KERJA} hari kerja; periode dibatasi ke {genForm.jumlahHari} hari kerja.
+                  </p>
+                ) : null}
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Jumlah Hari Kerja (Senin–Jumat)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={MAX_HARI_KERJA}
+                  value={genForm.jumlahHari}
+                  onChange={(e) => handleGenJumlahHariChange(e.target.value)}
+                  className={inputClass}
                 />
               </div>
 
@@ -605,42 +749,32 @@ export default function StaffDashboard({
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Jumlah Hari Kerja
+                  Jumlah Sesi per Hari
                 </label>
                 <input
                   type="number"
                   min={1}
-                  max={14}
-                  value={genForm.jumlahHari}
-                  onChange={(e) => setGenForm((prev) => ({ ...prev, jumlahHari: Number(e.target.value) || 5 }))}
+                  max={15}
+                  value={genForm.jumlahSesi}
+                  onChange={(e) => setGenForm((prev) => ({ ...prev, jumlahSesi: Number(e.target.value) || 9 }))}
                   className={inputClass}
+                  title="Jumlah Sesi"
                 />
               </div>
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Jumlah Sesi per Hari / Durasi (menit)
+                  Durasi per Sesi (menit)
                 </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="number"
-                    min={1}
-                    max={15}
-                    value={genForm.jumlahSesi}
-                    onChange={(e) => setGenForm((prev) => ({ ...prev, jumlahSesi: Number(e.target.value) || 9 }))}
-                    className={inputClass}
-                    title="Jumlah Sesi"
-                  />
-                  <input
-                    type="number"
-                    min={15}
-                    max={180}
-                    value={genForm.durasiMenit}
-                    onChange={(e) => setGenForm((prev) => ({ ...prev, durasiMenit: Number(e.target.value) || 60 }))}
-                    className={inputClass}
-                    title="Durasi Menit"
-                  />
-                </div>
+                <input
+                  type="number"
+                  min={15}
+                  max={180}
+                  value={genForm.durasiMenit}
+                  onChange={(e) => setGenForm((prev) => ({ ...prev, durasiMenit: Number(e.target.value) || 60 }))}
+                  className={inputClass}
+                  title="Durasi Menit"
+                />
               </div>
             </div>
 
@@ -655,16 +789,16 @@ export default function StaffDashboard({
               </button>
               <button
                 type="button"
-                disabled={generatingJadwal}
-                onClick={() => onGenerateJadwal && onGenerateJadwal({ ...genForm, dryRun: true })}
+                disabled={generatingJadwal || genDateRangeInvalid}
+                onClick={() => submitGenerateJadwal(true)}
                 className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-xs font-semibold text-sky-700 hover:bg-sky-100 disabled:opacity-50"
               >
                 {generatingJadwal ? "Memproses..." : "Preview (Dry Run)"}
               </button>
               <button
                 type="button"
-                disabled={generatingJadwal}
-                onClick={() => onGenerateJadwal && onGenerateJadwal({ ...genForm, dryRun: false })}
+                disabled={generatingJadwal || genDateRangeInvalid}
+                onClick={() => submitGenerateJadwal(false)}
                 className="rounded-xl bg-[#0ea5e9] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-sky-600 disabled:bg-slate-300"
               >
                 {generatingJadwal ? "Menyimpan..." : "Generate & Simpan ke DB"}

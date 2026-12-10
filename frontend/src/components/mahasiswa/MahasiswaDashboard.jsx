@@ -98,7 +98,13 @@ export default function MahasiswaDashboard({
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
         <main className="min-w-0 flex-1 p-8 pt-6">
-          <MahasiswaTopbar currentUser={currentUser} actionNotice={actionNotice} />
+          <MahasiswaTopbar
+            currentUser={currentUser}
+            actionNotice={actionNotice}
+            inboxMessages={inboxMessages}
+            onMarkMessageRead={onMarkMessageRead}
+            onOpenPesan={() => handleSelectMenu("pesan")}
+/>
           <div className="mt-7">{renderContent()}</div>
         </main>
       </div>

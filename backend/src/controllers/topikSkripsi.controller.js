@@ -16,8 +16,13 @@ class TopikSkripsiController {
 
             const result = await topikSkripsiService.getMahasiswaWithTopik(filters);
 
-            return successResponse(res, 'Daftar mahasiswa berhasil diambil', result.data, {
-                pagination: result.pagination
+            // successResponse(res, data, message, statusCode)
+            return res.status(200).json({
+                status: 'success',
+                data: result.data,
+                pagination: result.pagination,
+                message: 'Daftar mahasiswa berhasil diambil',
+                errors: []
             });
         } catch (error) {
             next(error);
@@ -35,9 +40,11 @@ class TopikSkripsiController {
 
             if (!topik || topik.trim() === '') {
                 return res.status(400).json({
-                    success: false,
+                    status: 'error',
+                    data: null,
                     message: 'Topik kepakaran harus dipilih',
-                    errorCode: 'ERR-TOPIK-03'
+                    errors: [],
+                    error_code: 'ERR-TOPIK-03'
                 });
             }
 
@@ -47,7 +54,7 @@ class TopikSkripsiController {
                 ? 'Topik kepakaran berhasil diperbarui'
                 : 'Topik kepakaran berhasil ditambahkan';
 
-            return successResponse(res, message, result);
+            return successResponse(res, result, message);
         } catch (error) {
             next(error);
         }
@@ -60,7 +67,7 @@ class TopikSkripsiController {
     async getAvailableKepakaran(req, res, next) {
         try {
             const kepakaran = topikSkripsiService.getAvailableKepakaran();
-            return successResponse(res, 'Daftar kepakaran berhasil diambil', kepakaran);
+            return successResponse(res, kepakaran, 'Daftar kepakaran berhasil diambil');
         } catch (error) {
             next(error);
         }
@@ -77,13 +84,15 @@ class TopikSkripsiController {
 
             if (!topik) {
                 return res.status(404).json({
-                    success: false,
+                    status: 'error',
+                    data: null,
                     message: 'Topik kepakaran belum diisi untuk mahasiswa ini',
-                    errorCode: 'ERR-TOPIK-04'
+                    errors: [],
+                    error_code: 'ERR-TOPIK-04'
                 });
             }
 
-            return successResponse(res, 'Topik kepakaran ditemukan', topik);
+            return successResponse(res, topik, 'Topik kepakaran ditemukan');
         } catch (error) {
             next(error);
         }

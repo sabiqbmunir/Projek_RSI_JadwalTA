@@ -28,12 +28,15 @@ export default function MahasiswaDashboard({
   jadwalList = [],
   jadwalLoading = false,
   onRefreshJadwal,
+  onRefreshProfile,
 }) {
   const [activeMenu, setActiveMenu] = useState("profil");
 
   const handleSelectMenu = (menuId) => {
     setActiveMenu(menuId);
-    if (menuId === "pesan" && onRefreshMessages) {
+    if (menuId === "profil" && onRefreshProfile) {
+      onRefreshProfile();
+    } else if (menuId === "pesan" && onRefreshMessages) {
       onRefreshMessages();
     } else if (menuId === "dosen_pembimbing" && onRefreshDosen) {
       onRefreshDosen();
@@ -45,7 +48,7 @@ export default function MahasiswaDashboard({
   const renderContent = () => {
     switch (activeMenu) {
       case "profil":
-        return <MahasiswaProfil currentUser={currentUser} />;
+        return <MahasiswaProfil currentUser={currentUser} onRefreshProfile={onRefreshProfile} />;
       case "upload_sempro":
         return <MahasiswaUploadBerkas type="sempro" onNotify={notify} />;
       case "upload_semhas":
@@ -54,10 +57,8 @@ export default function MahasiswaDashboard({
         return <MahasiswaUploadBerkas type="sidang" onNotify={notify} />;
       case "jadwal_ta":
         return <MahasiswaJadwalTA jadwalList={jadwalList} jadwalLoading={jadwalLoading} />;
-      case "rekognisi_semhas":
-        return <MahasiswaRekognisi type="semhas" onNotify={notify} />;
       case "rekognisi_sidang":
-        return <MahasiswaRekognisi type="sidang" onNotify={notify} />;
+        return <MahasiswaRekognisi onNotify={notify} />;
       case "dosen_pembimbing":
         return (
           <MahasiswaDosenPembimbing
@@ -97,7 +98,13 @@ export default function MahasiswaDashboard({
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
         <main className="min-w-0 flex-1 p-8 pt-6">
-          <MahasiswaTopbar currentUser={currentUser} actionNotice={actionNotice} />
+          <MahasiswaTopbar
+            currentUser={currentUser}
+            actionNotice={actionNotice}
+            inboxMessages={inboxMessages}
+            onMarkMessageRead={onMarkMessageRead}
+            onOpenPesan={() => handleSelectMenu("pesan")}
+/>
           <div className="mt-7">{renderContent()}</div>
         </main>
       </div>

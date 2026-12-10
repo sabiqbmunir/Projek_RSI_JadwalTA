@@ -423,6 +423,7 @@ export default function Dashboard() {
         jadwalList={jadwalList}
         jadwalLoading={jadwalLoading}
         onRefreshJadwal={() => refreshJadwal()}
+        onRefreshProfile={() => refreshProfile(currentUser)}
       />
     );
   }

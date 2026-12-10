@@ -108,10 +108,68 @@ class AuthRepository {
         `);
 
         if (mhsRes.recordset.length > 0) {
-            return mhsRes.recordset[0];
+            const mhs = mhsRes.recordset[0];
+            const sidangStatus = await this.getMahasiswaSidangStatus(mhs.nim);
+            return {
+                ...mhs,
+                ...sidangStatus
+            };
         }
 
         return null;
+    }
+
+    /**
+     * Mengambil status Sempro, Sidang TA, dan status aktif saat ini untuk satu mahasiswa.
+     */
+    async getMahasiswaSidangStatus(nim) {
+        const pool = await getPool();
+        const sql = getSql();
+        const req = pool.request();
+        req.input('nim', sql.VarChar(20), nim);
+
+        const res = await req.query(`
+            SELECT
+                (SELECT TOP 1 [status] FROM dbo.Status_Sidang WHERE nim = @nim AND jenis_sidang = N'Sempro') AS ss_sempro,
+                (SELECT TOP 1 tanggal_diperbarui FROM dbo.Status_Sidang WHERE nim = @nim AND jenis_sidang = N'Sempro') AS tgl_sempro,
+                (SELECT TOP 1 [status] FROM dbo.Status_Sidang WHERE nim = @nim AND jenis_sidang = N'Sidang TA') AS ss_sidang,
+                (SELECT TOP 1 tanggal_diperbarui FROM dbo.Status_Sidang WHERE nim = @nim AND jenis_sidang = N'Sidang TA') AS tgl_sidang,
+                (SELECT TOP 1 [status] FROM dbo.Berkas_Pendaftaran_Sempro WHERE nim = @nim ORDER BY id_berkas ASC) AS bp_sempro,
+                (SELECT TOP 1 [status] FROM dbo.Berkas_Pendaftaran_SidangTA WHERE nim = @nim ORDER BY id_berkas ASC) AS bp_sidang
+        `);
+
+        const row = res.recordset[0] || {};
+        const norm = (v) => String(v || '').trim();
+        const isFinal = (v) => v.startsWith('Lulus ') || v.startsWith('Tidak Lulus ');
+
+        const ssSempro = norm(row.ss_sempro);
+        const bpSempro = norm(row.bp_sempro).toLowerCase();
+        const statusSempro = isFinal(ssSempro)
+            ? ssSempro
+            : bpSempro === 'approve'
+            ? 'Sedang Mengikuti Sempro'
+            : 'Belum Mengikuti Sidang';
+
+        const ssSidang = norm(row.ss_sidang);
+        const bpSidang = norm(row.bp_sidang).toLowerCase();
+        const statusSidangTA = isFinal(ssSidang)
+            ? ssSidang
+            : bpSidang === 'approve'
+            ? 'Sedang Mengikuti Sidang Akhir'
+            : 'Belum Mengikuti Sidang';
+
+        const statusSekarang =
+            statusSidangTA !== 'Belum Mengikuti Sidang' ? statusSidangTA : statusSempro;
+
+        return {
+            status_sempro: statusSempro,
+            status_sidang_ta: statusSidangTA,
+            status_sekarang: statusSekarang,
+            status_berkas_sempro: row.bp_sempro || null,
+            status_berkas_sidang_ta: row.bp_sidang || null,
+            status_sempro_diperbarui: row.tgl_sempro || null,
+            status_sidang_ta_diperbarui: row.tgl_sidang || null
+        };
     }
 
     async findMahasiswaByNim(nim) {

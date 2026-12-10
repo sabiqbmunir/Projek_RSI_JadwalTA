@@ -34,6 +34,7 @@ class DokumenController {
         try {
             const payload = await dokumenService.getDokumenPendaftaranFile({
                 idDokumen: req.params.id,
+                jenisSidang: req.query.jenis_sidang,
                 actor: req.user,
                 mode: req.query.mode
             });
@@ -53,6 +54,7 @@ class DokumenController {
             const clientIp = req.ip || req.headers['x-forwarded-for'] || '127.0.0.1';
             const result = await dokumenService.deleteDokumenPendaftaran({
                 idDokumen: req.params.id,
+                jenisSidang: req.query.jenis_sidang,
                 actor: req.user,
                 ip: clientIp
             });
@@ -125,6 +127,7 @@ class DokumenController {
             const clientIp = req.ip || req.headers['x-forwarded-for'] || '127.0.0.1';
             const data = await dokumenService.updateDokumenPendaftaranStatus({
                 idDokumen: req.params.id,
+                jenisSidang: req.resolvedJenisSidang,
                 status: req.body.status,
                 actor: req.user,
                 ip: clientIp
@@ -132,7 +135,7 @@ class DokumenController {
             return successResponse(
                 res,
                 data,
-                `Status dokumen "${data.jenis_dokumen}" (${data.nim}) diperbarui menjadi "${data.status}" (Status Berkas_Pendaftaran: "${data.status_berkas}").`
+                `Status dokumen "${data.jenis_dokumen}" (${data.nim} · ${data.jenis_sidang}) diperbarui menjadi "${data.status}" (Status berkas induk: "${data.status_berkas}").`
             );
         } catch (err) {
             next(err);

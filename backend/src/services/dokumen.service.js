@@ -22,10 +22,19 @@ class AppError extends Error {
 }
 
 function serializeDocumentRecord(row) {
+    // Check if document has been reviewed (status update happened after upload)
+    const tanggalUpload = row.tanggal_upload ? new Date(row.tanggal_upload).getTime() : null;
+    const tanggalStatusUpdate = row.tanggal_status_update ? new Date(row.tanggal_status_update).getTime() : null;
+    
+    // Document is considered "reviewed" if it has a status update timestamp and 
+    // the upload time is not newer than the status update time
+    const isReviewed = Boolean(tanggalStatusUpdate && tanggalUpload && tanggalUpload <= tanggalStatusUpdate);
+    
     return {
         ...row,
         ukuran_file: Number(row.ukuran_file || 0),
-        file_exists: storedFileExists(row.lokasi_file)
+        file_exists: storedFileExists(row.lokasi_file),
+        is_reviewed: isReviewed
     };
 }
 
@@ -60,10 +69,40 @@ class DokumenService {
      * Upload file pendaftaran mahasiswa ke uploads/dokumen_mahasiswa/ dan catat ke tabel dokumen sesuai jenis sidang.
      * Jika dokumen dengan jenis_dokumen yang sama sudah ada dan berstatus 'reject', dokumen lama akan dihapus
      * dan diganti dengan dokumen baru (re-upload). Jika statusnya bukan 'reject', akan mengembalikan error.
+     * 
+     * Validasi tambahan:
+     * - Untuk Sidang TA: mahasiswa harus sudah lulus Sempro
      */
     async uploadDokumenPendaftaran({ actor, file, jenisSidang, jenisDokumen, ip = '127.0.0.1' }) {
         if (!actor?.nim) {
             throw new AppError('Hanya akun mahasiswa dengan NIM valid yang dapat mengunggah dokumen', 403, 'ERR-AUTH-03');
+        }
+
+        // Validasi status mahasiswa untuk Sidang TA
+        if (jenisSidang === 'Sidang TA') {
+            const statusSempro = await dokumenRepository.getStatusMahasiswa({
+                nim: actor.nim,
+                jenisSidang: 'Sempro'
+            });
+
+            if (!statusSempro || !statusSempro.status) {
+                throw new AppError(
+                    'Berkas tidak terupload karena status Anda tidak memenuhi syarat. Anda belum terdaftar di Status Sidang Sempro.',
+                    403,
+                    'ERR-STATUS-NOT-ELIGIBLE'
+                );
+            }
+
+            const statusSemproNormalized = String(statusSempro.status || '').trim().toLowerCase();
+            
+            // Mahasiswa harus sudah lulus Sempro untuk upload Sidang TA
+            if (!statusSemproNormalized.includes('lulus')) {
+                throw new AppError(
+                    'Berkas tidak terupload karena status Anda tidak memenuhi syarat. Anda harus lulus Sidang Sempro terlebih dahulu sebelum dapat mengupload berkas Sidang TA.',
+                    403,
+                    'ERR-STATUS-NOT-ELIGIBLE'
+                );
+            }
         }
 
         const saved = await saveUploadedFile({
@@ -132,10 +171,38 @@ class DokumenService {
 
     /**
      * Upload file rekognisi mahasiswa ke uploads/dokumen_rekognisi/ dan catat ke Rekognisi.
+     * 
+     * Validasi:
+     * - Mahasiswa harus sudah lulus Sempro
      */
     async uploadRekognisi({ actor, file, ip = '127.0.0.1' }) {
         if (!actor?.nim) {
             throw new AppError('Hanya akun mahasiswa dengan NIM valid yang dapat mengunggah bukti rekognisi', 403, 'ERR-AUTH-03');
+        }
+
+        // Validasi status mahasiswa: harus sudah lulus Sempro
+        const statusSempro = await dokumenRepository.getStatusMahasiswa({
+            nim: actor.nim,
+            jenisSidang: 'Sempro'
+        });
+
+        if (!statusSempro || !statusSempro.status) {
+            throw new AppError(
+                'Berkas tidak terupload karena status Anda tidak memenuhi syarat. Anda belum terdaftar di Status Sidang Sempro.',
+                403,
+                'ERR-STATUS-NOT-ELIGIBLE'
+            );
+        }
+
+        const statusSemproNormalized = String(statusSempro.status || '').trim().toLowerCase();
+        
+        // Mahasiswa harus sudah lulus Sempro untuk upload Rekognisi
+        if (!statusSemproNormalized.includes('lulus')) {
+            throw new AppError(
+                'Berkas tidak terupload karena status Anda tidak memenuhi syarat. Anda harus lulus Sidang Sempro terlebih dahulu sebelum dapat mengupload dokumen Rekognisi.',
+                403,
+                'ERR-STATUS-NOT-ELIGIBLE'
+            );
         }
 
         const saved = await saveUploadedFile({
@@ -328,6 +395,14 @@ class DokumenService {
             throw new AppError('Dokumen pendaftaran tidak ditemukan', 404, 'ERR-DAT-01');
         }
 
+        if (result.outcome === 'ALREADY_REVIEWED') {
+            throw new AppError(
+                result.message || 'Dokumen ini sudah direview. Status hanya bisa diubah setelah mahasiswa mengupload ulang dokumen.',
+                409,
+                'ERR-DOC-ALREADY-REVIEWED'
+            );
+        }
+
         const payload = {
             ...result.record,
             nim: result.berkas.nim,
@@ -351,6 +426,7 @@ class DokumenService {
 
     /**
      * Memperbarui status Rekognisi ('approve' atau 'reject') oleh SuperAdmin.
+     * Jika di-approve, otomatis update Status_Sidang ke "Lulus Sidang Akhir".
      */
     async updateRekognisiStatus({ idRekognisi, status, actor, ip = '127.0.0.1' }) {
         const result = await dokumenRepository.updateRekognisiStatus({ idRekognisi, status });
@@ -359,13 +435,29 @@ class DokumenService {
             throw new AppError('Data dokumen rekognisi tidak ditemukan', 404, 'ERR-DAT-01');
         }
 
-        await authRepository.logAudit(actor?.email || 'system', 'REKOGNISI_STATUS_UPDATED', ip, {
+        if (result.outcome === 'ALREADY_REVIEWED') {
+            throw new AppError(
+                result.message || 'Dokumen ini sudah direview. Status hanya bisa diubah setelah mahasiswa mengupload ulang dokumen.',
+                409,
+                'ERR-DOC-ALREADY-REVIEWED'
+            );
+        }
+
+        const auditPayload = {
             id_rekognisi: idRekognisi,
             nim: result.record.nim,
             nama_file: result.record.nama_file,
             previous_status: result.previousStatus,
             status
-        });
+        };
+        
+        // Jika approve, tambahkan info status sidang ke audit log
+        if (status === 'approve') {
+            auditPayload.auto_updated_status_sidang = 'Lulus Sidang Akhir';
+            auditPayload.note = 'Status Sidang otomatis diupdate ke "Lulus Sidang Akhir" karena rekognisi di-approve';
+        }
+
+        await authRepository.logAudit(actor?.email || 'system', 'REKOGNISI_STATUS_UPDATED', ip, auditPayload);
 
         return result.record;
     }

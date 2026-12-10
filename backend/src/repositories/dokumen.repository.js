@@ -16,6 +16,34 @@ const DOKUMEN_OUT_COLS = 'INSERTED.id_dokumen, INSERTED.id_berkas, INSERTED.jeni
 
 class DokumenRepository {
     /**
+     * Memeriksa status mahasiswa di Status_Sidang untuk jenis sidang tertentu.
+     * Return status mahasiswa atau null jika tidak ada.
+     */
+    async getStatusMahasiswa({ nim, jenisSidang }) {
+        const pool = await getPool();
+        const sql = getSql();
+
+        const req = pool.request();
+        req.input('nim', sql.VarChar(15), nim);
+        req.input('jenis_sidang', sql.NVarChar(20), jenisSidang);
+
+        const res = await req.query(`
+            SELECT [status], tanggal_diperbarui
+            FROM dbo.Status_Sidang
+            WHERE nim = @nim AND jenis_sidang = @jenis_sidang
+        `);
+
+        if (res.recordset.length === 0) {
+            return null;
+        }
+
+        return {
+            status: res.recordset[0].status,
+            tanggal_diperbarui: res.recordset[0].tanggal_diperbarui
+        };
+    }
+
+    /**
      * Memeriksa apakah dosen (NIP) adalah pembimbing disetujui atau penguji mahasiswa (NIM).
      */
     async isDosenTerkaitMahasiswa({ nip, nim }) {
@@ -397,7 +425,8 @@ class DokumenRepository {
                 dp.lokasi_file,
                 dp.ekstensi_file,
                 dp.ukuran_file,
-                dp.tanggal_upload
+                dp.tanggal_upload,
+                dp.tanggal_status_update
             FROM ${tables.dokumenTable} dp
             JOIN ${tables.berkasTable} bp ON dp.id_berkas = bp.id_berkas
             JOIN dbo.Mahasiswa m ON bp.nim = m.nim
@@ -472,7 +501,8 @@ class DokumenRepository {
                 r.ekstensi_file,
                 r.ukuran_file,
                 r.tanggal_upload,
-                r.[status]
+                r.[status],
+                r.tanggal_status_update
             FROM Rekognisi r
             JOIN Mahasiswa m ON r.nim = m.nim
             ${whereClause}
@@ -793,10 +823,14 @@ class DokumenRepository {
                 idCol: 'id_dokumen',
                 statusType: 'NVarChar',
                 statusLen: 30,
-                selectCols: DOKUMEN_SELECT_COLS,
-                outCols: DOKUMEN_OUT_COLS
+                selectCols: DOKUMEN_SELECT_COLS + ', tanggal_upload',
+                outCols: DOKUMEN_OUT_COLS + ', INSERTED.tanggal_status_update'
             }
-            : REKOGNISI_STATUS_SPEC;
+            : {
+                ...REKOGNISI_STATUS_SPEC,
+                selectCols: REKOGNISI_STATUS_SPEC.selectCols + ', tanggal_upload, tanggal_status_update',
+                outCols: REKOGNISI_STATUS_SPEC.outCols + ', INSERTED.tanggal_status_update'
+            };
 
         const pool = await getPool();
         const sql = getSql();
@@ -822,13 +856,37 @@ class DokumenRepository {
             }
 
             const prevRecord = selRes.recordset[0];
+            
+            // Check if document has been updated since last status change
+            // Allow status update only if:
+            // 1. No previous status update (tanggal_status_update is NULL), OR
+            // 2. Document has been reuploaded (tanggal_upload > tanggal_status_update)
+            const tanggalUpload = prevRecord.tanggal_upload;
+            const tanggalStatusUpdate = prevRecord.tanggal_status_update;
+            
+            if (tanggalStatusUpdate && tanggalUpload) {
+                const uploadTime = new Date(tanggalUpload).getTime();
+                const statusTime = new Date(tanggalStatusUpdate).getTime();
+                
+                // If document hasn't been reuploaded since last review, prevent status change
+                if (uploadTime <= statusTime) {
+                    await transaction.rollback();
+                    txStarted = false;
+                    return { 
+                        outcome: 'ALREADY_REVIEWED',
+                        previousStatus: prevRecord.status || null,
+                        message: 'Dokumen ini sudah direview. Status hanya bisa diubah setelah mahasiswa mengupload ulang dokumen.'
+                    };
+                }
+            }
 
             const updReq = new sql.Request(transaction);
             updReq.input('id', sql.Int, idValue);
             updReq.input('status', sql[cfg.statusType](cfg.statusLen), status);
             const updRes = await updReq.query(`
                 UPDATE ${cfg.table}
-                SET [status] = @status
+                SET [status] = @status,
+                    tanggal_status_update = GETDATE()
                 OUTPUT ${cfg.outCols}
                 WHERE ${cfg.idCol} = @id
             `);
@@ -871,11 +929,42 @@ class DokumenRepository {
     }
 
     async updateRekognisiStatus({ idRekognisi, status }) {
-        return await this._updateApprovalStatus({
+        const result = await this._updateApprovalStatus({
             targetKey: 'rekognisi',
             idValue: idRekognisi,
             status
         });
+        
+        // Jika rekognisi di-approve, auto-update Status_Sidang ke "Lulus Sidang Akhir"
+        if (result.outcome === 'SUCCESS' && status === 'approve') {
+            const pool = await getPool();
+            const sql = getSql();
+            
+            const nim = result.record.nim;
+            
+            // Update Status_Sidang ke "Lulus Sidang Akhir"
+            const updateStatusReq = pool.request();
+            updateStatusReq.input('nim', sql.VarChar(15), nim);
+            updateStatusReq.input('jenis_sidang', sql.NVarChar(20), 'Sidang TA');
+            updateStatusReq.input('status', sql.NVarChar(50), 'Lulus Sidang Akhir');
+            
+            await updateStatusReq.query(`
+                -- Insert or update Status_Sidang
+                IF EXISTS (SELECT 1 FROM Status_Sidang WHERE nim = @nim AND jenis_sidang = @jenis_sidang)
+                BEGIN
+                    UPDATE Status_Sidang
+                    SET [status] = @status, tanggal_diperbarui = SYSDATETIME()
+                    WHERE nim = @nim AND jenis_sidang = @jenis_sidang
+                END
+                ELSE
+                BEGIN
+                    INSERT INTO Status_Sidang (nim, jenis_sidang, [status], tanggal_diperbarui)
+                    VALUES (@nim, @jenis_sidang, @status, SYSDATETIME())
+                END
+            `);
+        }
+        
+        return result;
     }
 }
 

@@ -8,6 +8,7 @@ import { digitsOnly } from "../lib/validators.js";
 
 const PRODI_OPTIONS = [
   "S1 Informatika",
+  "S1 Informatika PSDKU",
   "S1 Sains Data",
 ];
 

@@ -280,16 +280,19 @@ export const authApi = {
         });
     },
 
-    async deleteDokumenPendaftaran(idDokumen) {
-        return await apiFetch(`/dokumen/pendaftaran/${encodeURIComponent(idDokumen)}`, {
+    async deleteDokumenPendaftaran(idDokumen, jenisSidang) {
+        const params = new URLSearchParams();
+        if (jenisSidang) params.set('jenis_sidang', jenisSidang);
+        const qs = params.toString();
+        return await apiFetch(`/dokumen/pendaftaran/${encodeURIComponent(idDokumen)}${qs ? `?${qs}` : ''}`, {
             method: 'DELETE'
         });
     },
 
-    async updateDokumenPendaftaranStatus(idDokumen, status) {
+    async updateDokumenPendaftaranStatus(idDokumen, status, jenisSidang) {
         return await apiFetch(`/dokumen/pendaftaran/${encodeURIComponent(idDokumen)}/status`, {
             method: 'PATCH',
-            body: JSON.stringify({ status })
+            body: JSON.stringify({ status, jenis_sidang: jenisSidang })
         });
     },
 
@@ -324,9 +327,14 @@ export const authApi = {
         });
     },
 
-    async fetchDokumenFileBlob(kind, id, mode = 'download') {
+    async fetchDokumenFileBlob(kind, id, mode = 'download', jenisSidang = '') {
         const safeKind = kind === 'rekognisi' ? 'rekognisi' : 'pendaftaran';
-        const url = `${API_BASE_URL}/dokumen/${safeKind}/${encodeURIComponent(id)}/file?mode=${encodeURIComponent(mode)}`;
+        const params = new URLSearchParams();
+        params.set('mode', mode);
+        if (safeKind === 'pendaftaran' && jenisSidang) {
+            params.set('jenis_sidang', jenisSidang);
+        }
+        const url = `${API_BASE_URL}/dokumen/${safeKind}/${encodeURIComponent(id)}/file?${params.toString()}`;
         const headers = {};
         const token = tokenStorage.getToken();
         if (token) {
@@ -378,6 +386,45 @@ export const authApi = {
         return await apiFetch(`/nilai/${encodeURIComponent(nim)}/status-sidang`, {
             method: 'PATCH',
             body: JSON.stringify({ jenis_sidang, keputusan })
+        });
+    },
+
+    // ===== CONSTRAINT JADWAL DOSEN =====
+    async getConstraintList({ nip = '', tanggal_mulai = '', tanggal_akhir = '' } = {}) {
+        const params = new URLSearchParams();
+        if (nip) params.set('nip', nip);
+        if (tanggal_mulai) params.set('tanggal_mulai', tanggal_mulai);
+        if (tanggal_akhir) params.set('tanggal_akhir', tanggal_akhir);
+        const qs = params.toString();
+        return await apiFetch(`/constraint${qs ? `?${qs}` : ''}`, {
+            method: 'GET'
+        });
+    },
+
+    async createConstraint(data) {
+        return await apiFetch('/constraint', {
+            method: 'POST',
+            body: JSON.stringify(data)
+        });
+    },
+
+    async updateConstraint(idJadwalKosong, data) {
+        return await apiFetch(`/constraint/${encodeURIComponent(idJadwalKosong)}`, {
+            method: 'PUT',
+            body: JSON.stringify(data)
+        });
+    },
+
+    async deleteConstraint(idJadwalKosong) {
+        return await apiFetch(`/constraint/${encodeURIComponent(idJadwalKosong)}`, {
+            method: 'DELETE'
+        });
+    },
+
+    async deleteConstraintByRange(tanggal_mulai, tanggal_akhir) {
+        return await apiFetch('/constraint/range/bulk', {
+            method: 'DELETE',
+            body: JSON.stringify({ tanggal_mulai, tanggal_akhir })
         });
     }
 };

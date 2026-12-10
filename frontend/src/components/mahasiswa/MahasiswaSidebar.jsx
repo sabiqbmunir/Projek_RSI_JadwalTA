@@ -18,17 +18,10 @@ const UPLOAD_SUBMENU = [
   { id: "upload_sidang", label: "Sidang TA" },
 ];
 
-const REKOGNISI_SUBMENU = [
-  { id: "rekognisi_semhas", label: "Semhas" },
-  { id: "rekognisi_sidang", label: "Sidang TA" },
-];
-
 export default function MahasiswaSidebar({ activeMenu, onSelect, onLogout }) {
   const [openUpload, setOpenUpload] = useState(true);
-  const [openRekognisi, setOpenRekognisi] = useState(false);
 
   const isUploadActive = activeMenu.startsWith("upload");
-  const isRekognisiActive = activeMenu.startsWith("rekognisi");
 
   return (
     <aside className="sticky top-0 flex h-screen w-[280px] shrink-0 flex-col border-r border-slate-100 bg-white px-5 pb-6 pt-7 shadow-xs">
@@ -113,48 +106,22 @@ export default function MahasiswaSidebar({ activeMenu, onSelect, onLogout }) {
           <span>Jadwal TA</span>
         </button>
 
-        {/* Rekognisi (collapsible) */}
-        <div>
-          <button
-            onClick={() => setOpenRekognisi((v) => !v)}
-            aria-expanded={openRekognisi}
-            className={`flex w-full items-center gap-4 rounded-xl px-4 py-2.5 text-left text-[15px] font-medium transition-colors ${
-              isRekognisiActive
-                ? "font-semibold text-sky-700"
-                : "text-slate-600 hover:bg-slate-100"
-            }`}
-          >
-            <Clock size={19} strokeWidth={1.8} className={isRekognisiActive ? "text-sky-600" : "text-slate-500"} />
-            <span className="flex-1">Rekognisi</span>
-            {openRekognisi ? (
-              <ChevronUp size={17} className="text-slate-400" />
-            ) : (
-              <ChevronDown size={17} className="text-slate-400" />
-            )}
-          </button>
-
-          {openRekognisi && (
-            <ul className="ml-5 mt-1 flex flex-col gap-1 border-l border-slate-200 pl-3">
-              {REKOGNISI_SUBMENU.map((item) => {
-                const active = activeMenu === item.id;
-                return (
-                  <li key={item.id}>
-                    <button
-                      onClick={() => onSelect(item.id)}
-                      className={`w-full rounded-lg px-4 py-2 text-left text-sm transition-colors ${
-                        active
-                          ? "bg-[#2f9fe8] font-semibold text-white shadow-xs"
-                          : "text-slate-600 hover:bg-slate-100"
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
+        {/* Rekognisi Sidang TA */}
+        <button
+          onClick={() => onSelect("rekognisi_sidang")}
+          className={`flex w-full items-center gap-4 rounded-xl px-4 py-2.5 text-left text-[15px] font-medium transition-colors ${
+            activeMenu === "rekognisi_sidang"
+              ? "bg-[#45cbf2] font-semibold text-white shadow-sm"
+              : "text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          <Clock
+            size={19}
+            strokeWidth={1.8}
+            className={activeMenu === "rekognisi_sidang" ? "text-white" : "text-slate-500"}
+          />
+          <span>Rekognisi Sidang TA</span>
+        </button>
 
         {/* Dosen Pembimbing */}
         <button

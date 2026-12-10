@@ -903,10 +903,14 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
     loadAllDocuments();
   }, [loadAllDocuments]);
 
+  const getPendaftaranActionKey = (doc) =>
+    `pendaftaran-${doc?.jenis_sidang || ""}-${doc?.id_dokumen ?? ""}`;
+  const getRekognisiActionKey = (doc) => `rekognisi--${doc?.id_rekognisi ?? ""}`;
+
   const handleDeletePendaftaran = async (doc) => {
-    setDeletingId(doc.id_dokumen);
+    setDeletingId(getPendaftaranActionKey(doc));
     try {
-      const res = await authApi.deleteDokumenPendaftaran(doc.id_dokumen);
+      const res = await authApi.deleteDokumenPendaftaran(doc.id_dokumen, doc.jenis_sidang);
       await loadAllDocuments();
       if (onNotify) onNotify(res?.message || "Dokumen pendaftaran berhasil dihapus.");
     } catch (err) {
@@ -917,7 +921,7 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
   };
 
   const handleDeleteRekognisi = async (doc) => {
-    setDeletingId(doc.id_rekognisi);
+    setDeletingId(getRekognisiActionKey(doc));
     try {
       const res = await authApi.deleteDokumenRekognisi(doc.id_rekognisi);
       await loadAllDocuments();
@@ -943,11 +947,11 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
   };
 
   const handleUpdateDokumenPendaftaranStatus = async (doc, nextStatus) => {
-    if (!doc?.id_dokumen || updatingStatusDokumenId) return;
+    if (!doc?.id_dokumen || !doc?.jenis_sidang || updatingStatusDokumenId) return;
     await runStatusUpdate({
       setUpdating: setUpdatingStatusDokumenId,
-      id: doc.id_dokumen,
-      apiCall: () => authApi.updateDokumenPendaftaranStatus(doc.id_dokumen, nextStatus),
+      id: getPendaftaranActionKey(doc),
+      apiCall: () => authApi.updateDokumenPendaftaranStatus(doc.id_dokumen, nextStatus, doc.jenis_sidang),
       fallbackMsg: `Status dokumen ${doc.nim} diperbarui menjadi "${nextStatus}".`,
     });
   };
@@ -956,7 +960,7 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
     if (!doc?.id_rekognisi || updatingStatusRekognisiId) return;
     await runStatusUpdate({
       setUpdating: setUpdatingStatusRekognisiId,
-      id: doc.id_rekognisi,
+      id: getRekognisiActionKey(doc),
       apiCall: () => authApi.updateRekognisiStatus(doc.id_rekognisi, nextStatus),
       fallbackMsg: `Status rekognisi ${doc.nim} diperbarui menjadi "${nextStatus}".`,
     });
@@ -1481,55 +1485,8 @@ export function AdminRekapNilaiView({ onNotify }) {
           </div>
         </div>
 
-        {/* Baris 3: Slicer Status Berkas, Program Studi, & Angkatan */}
-        <div className="grid gap-4 border-t border-slate-100 pt-3 md:grid-cols-3">
-          <div>
-            <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Slicer Berkas Pendaftaran
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => updateFilter({ statusBerkas: [], page: 1 })}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
-                  filters.statusBerkas.length === 0
-                    ? "bg-slate-900 text-white shadow-xs"
-                    : "border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
-                }`}
-              >
-                Semua
-              </button>
-              {berkasFacets.map((b) => {
-                const active = filters.statusBerkas.includes(b.value);
-                const activeCls =
-                  b.value === "approve"
-                    ? "bg-emerald-600 text-white shadow-xs"
-                    : b.value === "reject"
-                    ? "bg-rose-600 text-white shadow-xs"
-                    : "bg-slate-700 text-white shadow-xs";
-                return (
-                  <button
-                    key={b.value}
-                    type="button"
-                    onClick={() =>
-                      updateFilter({
-                        statusBerkas: toggleArrayValue(filters.statusBerkas, b.value),
-                        page: 1,
-                      })
-                    }
-                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
-                      active
-                        ? activeCls
-                        : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                    }`}
-                  >
-                    {b.label} ({b.count})
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
+        {/* Baris 3: Slicer Program Studi & Angkatan */}
+        <div className="grid gap-4 border-t border-slate-100 pt-3 md:grid-cols-2">
           <div>
             <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
               Slicer Program Studi

@@ -1,4 +1,5 @@
 const { getPool, getSql } = require('../config/database');
+const { resolvePendaftaranTables } = require('../utils/berkasTables');
 
 const STATUS_SIDANG_OUTCOME = {
     Sempro: {
@@ -22,7 +23,7 @@ function parseCsvList(val) {
 class NilaiRepository {
     /**
      * Memastikan seluruh mahasiswa memiliki baris Status_Sidang untuk Sempro & Sidang TA,
-     * serta menyinkronkan status non-final terhadap tabel Berkas_Pendaftaran.
+     * serta menyinkronkan status non-final terhadap tabel Berkas_Pendaftaran_Sempro dan Berkas_Pendaftaran_SidangTA.
      */
     async syncStatusSidangWithBerkas(pool) {
         await pool.request().query(`
@@ -38,41 +39,32 @@ class NilaiRepository {
 
             UPDATE ss
             SET
-                ss.[status] = CASE
-                    WHEN EXISTS (
-                        SELECT 1
-                        FROM dbo.Berkas_Pendaftaran bp
-                        WHERE bp.nim = ss.nim
-                          AND bp.jenis_sidang = ss.jenis_sidang
-                          AND LOWER(ISNULL(bp.[status], '')) = 'approve'
-                    )
-                    THEN CASE
-                        WHEN ss.jenis_sidang = N'Sempro' THEN N'Sedang Mengikuti Sempro'
-                        ELSE N'Sedang Mengikuti Sidang Akhir'
-                    END
-                    ELSE N'Belum Mengikuti Sidang'
-                END,
+                ss.[status] = calc.next_status,
                 ss.tanggal_diperbarui = SYSDATETIME()
             FROM dbo.Status_Sidang ss
+            CROSS APPLY (
+                SELECT CASE
+                    WHEN ss.jenis_sidang = N'Sempro' AND EXISTS (
+                        SELECT 1
+                        FROM dbo.Berkas_Pendaftaran_Sempro bps
+                        WHERE bps.nim = ss.nim
+                          AND LOWER(ISNULL(bps.[status], '')) = 'approve'
+                    ) THEN N'Sedang Mengikuti Sempro'
+                    WHEN ss.jenis_sidang = N'Sidang TA' AND EXISTS (
+                        SELECT 1
+                        FROM dbo.Berkas_Pendaftaran_SidangTA bpt
+                        WHERE bpt.nim = ss.nim
+                          AND LOWER(ISNULL(bpt.[status], '')) = 'approve'
+                    ) THEN N'Sedang Mengikuti Sidang Akhir'
+                    ELSE N'Belum Mengikuti Sidang'
+                END AS next_status
+            ) AS calc
             WHERE ss.[status] IN (
                 N'Belum Mengikuti Sidang',
                 N'Sedang Mengikuti Sempro',
                 N'Sedang Mengikuti Sidang Akhir'
             )
-              AND ss.[status] <> CASE
-                    WHEN EXISTS (
-                        SELECT 1
-                        FROM dbo.Berkas_Pendaftaran bp
-                        WHERE bp.nim = ss.nim
-                          AND bp.jenis_sidang = ss.jenis_sidang
-                          AND LOWER(ISNULL(bp.[status], '')) = 'approve'
-                    )
-                    THEN CASE
-                        WHEN ss.jenis_sidang = N'Sempro' THEN N'Sedang Mengikuti Sempro'
-                        ELSE N'Sedang Mengikuti Sidang Akhir'
-                    END
-                    ELSE N'Belum Mengikuti Sidang'
-                END;
+              AND ss.[status] <> calc.next_status;
         `);
     }
 
@@ -95,6 +87,9 @@ class NilaiRepository {
 
         await this.syncStatusSidangWithBerkas(pool);
 
+        const { jenisSidang: safeJenisSidang, berkasTable } = resolvePendaftaranTables(jenisSidang);
+        jenisSidang = safeJenisSidang;
+
         const targetJenisNilai = jenisSidang === 'Sempro' ? 'Sempro' : 'Sidang Akhir';
         const maxSlots = jenisSidang === 'Sempro' ? 3 : 4;
 
@@ -109,6 +104,9 @@ class NilaiRepository {
         const bindWhere = (req) => {
             req.input('jenis_sidang', sql.NVarChar(20), jenisSidang);
             const clauses = [];
+            
+            // FILTER UTAMA: Hanya tampilkan mahasiswa yang berkas sudah approved (sudah mendaftar sidang)
+            clauses.push("LOWER(ISNULL(bp.[status], '')) = 'approve'");
 
             if (search) {
                 req.input('q', sql.NVarChar(100), `%${search}%`);
@@ -140,21 +138,6 @@ class NilaiRepository {
                     return `@${name}`;
                 });
                 clauses.push(`COALESCE(ss.[status], N'Belum Mengikuti Sidang') IN (${ph.join(', ')})`);
-            }
-
-            if (berkasList.length > 0) {
-                const ph = berkasList.map((val, idx) => {
-                    const name = `brk_${idx}`;
-                    req.input(name, sql.VarChar(20), val);
-                    return `@${name}`;
-                });
-                clauses.push(`(
-                    CASE
-                        WHEN LOWER(ISNULL(bp.[status], '')) = 'approve' THEN 'approve'
-                        WHEN LOWER(ISNULL(bp.[status], '')) = 'reject' THEN 'reject'
-                        ELSE 'belum_upload'
-                    END
-                ) IN (${ph.join(', ')})`);
             }
 
             if (dosenNip) {
@@ -192,22 +175,28 @@ class NilaiRepository {
                 SELECT COUNT(*) AS total
                 FROM dbo.Mahasiswa m
                 LEFT JOIN dbo.Status_Sidang ss ON ss.nim = m.nim AND ss.jenis_sidang = @jenis_sidang
-                LEFT JOIN dbo.Berkas_Pendaftaran bp ON bp.nim = m.nim AND bp.jenis_sidang = @jenis_sidang
+                OUTER APPLY (
+                    SELECT TOP 1 bp_in.[status]
+                    FROM ${berkasTable} bp_in
+                    WHERE bp_in.nim = m.nim
+                    ORDER BY bp_in.id_berkas ASC
+                ) bp
                 ${countWhere}
             `),
             facetsReq.query(`
                 SELECT
                     m.prodi,
                     m.tahun_masuk,
-                    COALESCE(ss.[status], N'Belum Mengikuti Sidang') AS status_sidang,
-                    CASE
-                        WHEN LOWER(ISNULL(bp.[status], '')) = 'approve' THEN 'approve'
-                        WHEN LOWER(ISNULL(bp.[status], '')) = 'reject' THEN 'reject'
-                        ELSE 'belum_upload'
-                    END AS berkas_bucket
+                    COALESCE(ss.[status], N'Belum Mengikuti Sidang') AS status_sidang
                 FROM dbo.Mahasiswa m
                 LEFT JOIN dbo.Status_Sidang ss ON ss.nim = m.nim AND ss.jenis_sidang = @jenis_sidang
-                LEFT JOIN dbo.Berkas_Pendaftaran bp ON bp.nim = m.nim AND bp.jenis_sidang = @jenis_sidang
+                OUTER APPLY (
+                    SELECT TOP 1 bp_in.[status]
+                    FROM ${berkasTable} bp_in
+                    WHERE bp_in.nim = m.nim
+                    ORDER BY bp_in.id_berkas ASC
+                ) bp
+                WHERE LOWER(ISNULL(bp.[status], '')) = 'approve'
             `),
             pool.request().query(`SELECT nip, nama FROM dbo.Dosen ORDER BY nama ASC`)
         ]);
@@ -221,19 +210,17 @@ class NilaiRepository {
         const prodiSet = new Set();
         const angkatanSet = new Set();
         const statusCounts = {};
-        const berkasCounts = { approve: 0, reject: 0, belum_upload: 0 };
 
         for (const r of facetRowsRes.recordset) {
             if (r.prodi) prodiSet.add(r.prodi);
             if (r.tahun_masuk) angkatanSet.add(Number(r.tahun_masuk));
             statusCounts[r.status_sidang] = (statusCounts[r.status_sidang] || 0) + 1;
-            berkasCounts[r.berkas_bucket] = (berkasCounts[r.berkas_bucket] || 0) + 1;
         }
 
         const expectedStatuses =
             jenisSidang === 'Sempro'
-                ? ['Belum Mengikuti Sidang', 'Sedang Mengikuti Sempro', 'Lulus Sidang Sempro', 'Tidak Lulus Sidang Sempro']
-                : ['Belum Mengikuti Sidang', 'Sedang Mengikuti Sidang Akhir', 'Lulus Sidang Akhir', 'Tidak Lulus Sidang Akhir'];
+                ? ['Sedang Mengikuti Sempro', 'Lulus Sidang Sempro', 'Tidak Lulus Sidang Sempro']
+                : ['Sedang Mengikuti Sidang Akhir', 'Lulus Sidang Akhir', 'Tidak Lulus Sidang Akhir'];
 
         const statusOptions = expectedStatuses.map((s) => ({
             value: s,
@@ -249,11 +236,7 @@ class NilaiRepository {
                 prodis: Array.from(prodiSet).sort((a, b) => a.localeCompare(b)),
                 angkatans: Array.from(angkatanSet).sort((a, b) => b - a),
                 statuses: statusOptions,
-                berkas_statuses: [
-                    { value: 'approve', label: 'Approved', count: berkasCounts.approve },
-                    { value: 'reject', label: 'Rejected', count: berkasCounts.reject },
-                    { value: 'belum_upload', label: 'Belum Upload', count: berkasCounts.belum_upload }
-                ],
+                berkas_statuses: [], // Tidak diperlukan karena semua mahasiswa sudah approved
                 dosen: dosenFacetRes.recordset
             }
         };
@@ -275,7 +258,12 @@ class NilaiRepository {
                 ss.tanggal_diperbarui
             FROM dbo.Mahasiswa m
             LEFT JOIN dbo.Status_Sidang ss ON ss.nim = m.nim AND ss.jenis_sidang = @jenis_sidang
-            LEFT JOIN dbo.Berkas_Pendaftaran bp ON bp.nim = m.nim AND bp.jenis_sidang = @jenis_sidang
+            OUTER APPLY (
+                SELECT TOP 1 bp_in.[status]
+                FROM ${berkasTable} bp_in
+                WHERE bp_in.nim = m.nim
+                ORDER BY bp_in.id_berkas ASC
+            ) bp
             ${dataWhere}
             ORDER BY m.nim ASC
             OFFSET @offset ROWS FETCH NEXT @per_page ROWS ONLY

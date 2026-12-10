@@ -43,6 +43,7 @@ function waktuSesi(sesi, jamMulaiPertama, durasiMenit) {
  * @param {Array}  p.ruangan                 [{id_ruangan,nama_ruangan}]
  * @param {Array}  p.dosen                   [{nip,nama,kepakaran:[..]}]
  * @param {Map}    p.ketersediaan            Map("nip|tanggal" -> Set<sesi>)
+ * @param {Map}    p.ketersediaanRuangan     Map("id_ruangan|tanggal" -> Set<sesi>) (dari Google Sheets)
  * @param {Set}    p.ruanganTerpakai         Set("id_ruangan|tanggal|sesi")  (jadwal lama)
  * @param {Set}    p.dosenTerpakai           Set("nip|tanggal|sesi")          (jadwal lama)
  */
@@ -53,6 +54,7 @@ function generateJadwal(p) {
     ruangan,
     dosen,
     ketersediaan = new Map(),
+    ketersediaanRuangan = new Map(),
     ruanganTerpakai = new Set(),
     dosenTerpakai = new Set(),
     jumlahHari = 5,
@@ -87,6 +89,19 @@ function generateJadwal(p) {
     return !!s && s.has(sesi);
   };
 
+  const ruanganBebas = (idRuangan, tgl, sesi) => {
+    if (roomBusy.has(`${idRuangan}|${tgl}|${sesi}`)) return false;
+    
+    // Jika ada data jadwal kosong ruangan dari Google Sheets, gunakan itu
+    if (ketersediaanRuangan.size > 0) {
+      const s = ketersediaanRuangan.get(`${idRuangan}|${tgl}`);
+      return !!s && s.has(sesi);
+    }
+    
+    // Jika tidak ada data Google Sheets, ruangan dianggap selalu tersedia (backward compatible)
+    return true;
+  };
+
   const cobaSlot = (m, tgl, sesi) => {
     const pemb = m.pembimbing.slice(0, 2);
     if (!pemb.every((nip) => dosenBebas(nip, tgl, sesi))) return null;
@@ -106,7 +121,9 @@ function generateJadwal(p) {
     for (const r of [...ruangan].sort((a, b) => a.id_ruangan - b.id_ruangan)) {
       for (let sesi = 1; sesi <= jumlahSesi; sesi++) {
         if (antrian.length === 0) break outer;
-        if (roomBusy.has(`${r.id_ruangan}|${tanggal}|${sesi}`)) continue;
+        
+        // Cek apakah ruangan bebas untuk slot ini
+        if (!ruanganBebas(r.id_ruangan, tanggal, sesi)) continue;
 
         for (let i = 0; i < antrian.length; i++) {
           const m = antrian[i];

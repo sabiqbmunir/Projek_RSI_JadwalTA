@@ -72,8 +72,7 @@ class TopikSkripsiRepository {
                     m.nim,
                     m.nama,
                     m.judul,
-                    ts.topik AS kepakaran,
-                    ts.id_topik
+                    ts.topik AS kepakaran
                 FROM Mahasiswa m
                 LEFT JOIN Topik_Skripsi ts ON ts.nim = m.nim
                 ${whereClause}
@@ -104,7 +103,7 @@ class TopikSkripsiRepository {
 
         // Cek apakah nim sudah ada di Topik_Skripsi
         const checkRes = await request.query(`
-            SELECT id_topik FROM Topik_Skripsi WHERE nim = @nim
+            SELECT nim FROM Topik_Skripsi WHERE nim = @nim
         `);
 
         if (checkRes.recordset.length > 0) {
@@ -136,7 +135,7 @@ class TopikSkripsiRepository {
         request.input('nim', sql.VarChar(15), nim);
 
         const result = await request.query(`
-            SELECT id_topik, nim, topik
+            SELECT nim, topik
             FROM Topik_Skripsi
             WHERE nim = @nim
         `);

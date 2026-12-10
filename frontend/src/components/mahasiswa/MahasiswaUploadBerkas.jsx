@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FolderOpen, FileText, Download, X, AlertCircle, RefreshCw } from "lucide-react";
 import { authApi } from "../../api/auth.js";
+import { downloadTemplate } from "../../utils/downloadHelper.js";
+import { launchFileFlyFromRect } from "../../utils/flyToDownload.js";
 import {
   DokumenListTable,
   PdfPreviewModal,
@@ -71,6 +73,20 @@ function UploadCard({
     } catch (err) {
       setStatus("idle");
       const msg = err?.message || "Gagal mengunggah dokumen ke server.";
+      setError(msg);
+      if (onNotify) onNotify(msg);
+    }
+  };
+
+  const handleDownloadTemplate = async () => {
+    try {
+      const templateType = jenisSidang === 'Sempro' ? 'sempro' : 'sidang-ta';
+      await downloadTemplate(templateType);
+      if (onNotify) {
+        onNotify('Template berhasil diunduh!');
+      }
+    } catch (err) {
+      const msg = err?.message || 'Gagal mengunduh template';
       setError(msg);
       if (onNotify) onNotify(msg);
     }
@@ -162,21 +178,45 @@ function UploadCard({
 }
 
 /* ---------- Komponen TemplateCard ---------- */
-function TemplateCard({ name, onDownload }) {
+function TemplateCard({ name, subtitle = "DOC • Form Pendaftaran", jenisSidang, onNotify }) {
+  const [downloading, setDownloading] = useState(false);
+
+  const handleDownload = async (e) => {
+    const originRect = e?.currentTarget?.getBoundingClientRect?.() || null;
+    setDownloading(true);
+    try {
+      const templateType = jenisSidang === 'Sempro' ? 'sempro' : 'sidang-ta';
+      await downloadTemplate(templateType);
+      launchFileFlyFromRect(originRect);
+      if (onNotify) {
+        onNotify('Template berhasil diunduh!');
+      }
+    } catch (err) {
+      const msg = err?.message || 'Gagal mengunduh template';
+      if (onNotify) {
+        onNotify(msg);
+      }
+      console.error('Download template error:', err);
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   return (
     <section className="card-shadow min-h-[349px] self-start rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm">
       <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-5 py-4">
         <div>
           <p className="text-sm font-bold text-slate-900">{name}</p>
-          <p className="mt-1 text-xs font-semibold text-slate-500">DOCX &bull; 2.4 MB</p>
+          <p className="mt-1 text-xs font-semibold text-slate-500">{subtitle}</p>
         </div>
         <button
           type="button"
-          onClick={onDownload}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0ea5e9] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600 active:scale-[.98]"
+          onClick={handleDownload}
+          disabled={downloading}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0ea5e9] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600 active:scale-[.98] disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Download size={14} />
-          <span>Unduh</span>
+          <span>{downloading ? 'Mengunduh...' : 'Unduh'}</span>
         </button>
       </div>
 
@@ -202,6 +242,7 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
     sempro: {
       label: "Seminar Proposal (Sempro)",
       template: "Template Pendaftaran Sempro",
+      templateSubtitle: "DOC • Form Pendaftaran",
       jenisSidang: "Sempro",
       docLabelPrimary: "Berkas Pendaftaran",
       docLabelSecondary: "Turnitin",
@@ -209,6 +250,7 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
     semhas: {
       label: "Seminar Hasil (Semhas)",
       template: "Template Pendaftaran Semhas",
+      templateSubtitle: "DOC • Form Pendaftaran",
       jenisSidang: "Sempro",
       docLabelPrimary: "Berkas Pendaftaran (Semhas)",
       docLabelSecondary: "Turnitin (Semhas)",
@@ -216,6 +258,7 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
     sidang: {
       label: "Sidang Tugas Akhir (Sidang TA)",
       template: "Template Pendaftaran Sidang TA",
+      templateSubtitle: "DOC • FORM TA-08 • Form Pendaftaran",
       jenisSidang: "Sidang TA",
       docLabelPrimary: "Berkas Pendaftaran",
       docLabelSecondary: "Turnitin",
@@ -266,12 +309,6 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
       if (onNotify) onNotify(err?.message || "Gagal menghapus dokumen.");
     } finally {
       setDeletingId(null);
-    }
-  };
-
-  const handleDownloadTemplate = () => {
-    if (onNotify) {
-      onNotify(`${info.template} (.docx) berhasil diunduh!`);
     }
   };
 
@@ -369,7 +406,7 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
         </button>
       </div>
 
-      {/* Grid: 2 Upload Cards on the left + 1 Template Card on the right */}
+      {/* Grid: 2 Upload Cards on the left + 1 Template Card on the right (hanya untuk Sempro) */}
       <div className="grid items-start gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,460px)_minmax(0,1fr)]">
         <div className="flex flex-col gap-8">
           <UploadCard
@@ -390,10 +427,15 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
           />
         </div>
 
-        <TemplateCard
-          name={info.template}
-          onDownload={handleDownloadTemplate}
-        />
+        {/* Template Card - Untuk Sempro dan Sidang TA */}
+        {(type === 'sempro' || type === 'sidang') && (
+          <TemplateCard
+            name={info.template}
+            subtitle={info.templateSubtitle}
+            jenisSidang={info.jenisSidang}
+            onNotify={onNotify}
+          />
+        )}
       </div>
 
       <DokumenListTable

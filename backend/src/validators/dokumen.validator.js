@@ -1,33 +1,6 @@
 const { z } = require('zod');
-
-const JENIS_SIDANG_VALID = ['Sempro', 'Sidang TA'];
-
-/**
- * Menormalkan varian jenis_sidang ke nilai baku CHECK constraint database: 'Sempro' atau 'Sidang TA'.
- */
-function normalizeJenisSidang(value) {
-    if (value === undefined || value === null || String(value).trim() === '') {
-        return undefined;
-    }
-    const compact = String(value)
-        .toLowerCase()
-        .replace(/[^a-z]/g, '');
-
-    if (compact === 'sempro' || compact === 'seminarproposal') {
-        return 'Sempro';
-    }
-    if (
-        compact === 'sidangta' ||
-        compact === 'sidang' ||
-        compact === 'tugasakhir' ||
-        compact === 'sidangakhir' ||
-        compact === 'sidangtugasakhir' ||
-        compact === 'ta'
-    ) {
-        return 'Sidang TA';
-    }
-    return value;
-}
+const { errorResponse } = require('../utils/response');
+const { JENIS_SIDANG_VALID, normalizeJenisSidang } = require('../utils/berkasTables');
 
 const idParamSchema = z.object({
     id: z.coerce
@@ -76,6 +49,76 @@ const listPendaftaranQuerySchema = z.object({
     nim: z.string().trim().max(15).optional()
 });
 
+const requiredJenisSidangQuerySchema = z
+    .object({
+        jenis_sidang: z.preprocess(
+            normalizeJenisSidang,
+            z.enum(JENIS_SIDANG_VALID, {
+                required_error: 'Parameter query jenis_sidang wajib diisi (Sempro atau Sidang TA)',
+                invalid_type_error: 'Parameter query jenis_sidang harus berupa Sempro atau Sidang TA'
+            })
+        )
+    })
+    .passthrough();
+
+/**
+ * Memvalidasi jenis_sidang yang wajib dikirim melalui body atau query pada PATCH /pendaftaran/:id/status.
+ * Menolak 400 apabila kosong, tidak valid, atau nilai body dan query saling bertentangan.
+ */
+function requireJenisSidangBodyOrQuery(req, res, next) {
+    const rawBody = req.body?.jenis_sidang;
+    const rawQuery = req.query?.jenis_sidang;
+
+    const hasBody = rawBody !== undefined && rawBody !== null && String(rawBody).trim() !== '';
+    const hasQuery = rawQuery !== undefined && rawQuery !== null && String(rawQuery).trim() !== '';
+
+    if (!hasBody && !hasQuery) {
+        return errorResponse(
+            res,
+            'Parameter jenis_sidang wajib diisi pada body atau query (Sempro atau Sidang TA)',
+            [{ field: 'jenis_sidang', message: 'Parameter jenis_sidang wajib diisi (Sempro atau Sidang TA)' }],
+            400,
+            'ERR-VAL-02'
+        );
+    }
+
+    const normBody = hasBody ? normalizeJenisSidang(rawBody) : undefined;
+    const normQuery = hasQuery ? normalizeJenisSidang(rawQuery) : undefined;
+
+    if (hasBody && !JENIS_SIDANG_VALID.includes(normBody)) {
+        return errorResponse(
+            res,
+            'Nilai jenis_sidang pada body harus berupa Sempro atau Sidang TA',
+            [{ field: 'jenis_sidang', message: 'Jenis sidang tidak valid' }],
+            400,
+            'ERR-VAL-02'
+        );
+    }
+
+    if (hasQuery && !JENIS_SIDANG_VALID.includes(normQuery)) {
+        return errorResponse(
+            res,
+            'Nilai jenis_sidang pada query harus berupa Sempro atau Sidang TA',
+            [{ field: 'jenis_sidang', message: 'Jenis sidang tidak valid' }],
+            400,
+            'ERR-VAL-02'
+        );
+    }
+
+    if (hasBody && hasQuery && normBody !== normQuery) {
+        return errorResponse(
+            res,
+            'Parameter jenis_sidang pada body dan query tidak boleh berbeda',
+            [{ field: 'jenis_sidang', message: 'Nilai jenis_sidang body dan query tidak konsisten' }],
+            400,
+            'ERR-VAL-02'
+        );
+    }
+
+    req.resolvedJenisSidang = normBody || normQuery;
+    next();
+}
+
 const listRekognisiQuerySchema = z.object({
     nim: z.string().trim().max(15).optional()
 });
@@ -87,6 +130,8 @@ module.exports = {
     idParamSchema,
     uploadPendaftaranBodySchema,
     listPendaftaranQuerySchema,
+    requiredJenisSidangQuerySchema,
+    requireJenisSidangBodyOrQuery,
     listRekognisiQuerySchema,
     updateBerkasStatusBodySchema
 };

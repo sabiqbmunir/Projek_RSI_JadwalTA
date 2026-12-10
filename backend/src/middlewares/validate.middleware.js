@@ -4,8 +4,9 @@ const { errorResponse } = require('../utils/response');
  * Middleware validasi skema Zod
  * @param {import('zod').ZodSchema} schema
  * @param {'body'|'query'|'params'} source
+ * @param {number} errorStatusCode
  */
-function validateRequest(schema, source = 'body') {
+function validateRequest(schema, source = 'body', errorStatusCode = 422) {
     return (req, res, next) => {
         try {
             const dataToValidate = req[source];
@@ -20,10 +21,10 @@ function validateRequest(schema, source = 'body') {
                 }));
 
                 const firstMsg = formattedErrors[0]?.message || 'Lengkapi data yang wajib diisi';
-                return errorResponse(res, firstMsg, formattedErrors, 422, 'ERR-VAL-02');
+                return errorResponse(res, firstMsg, formattedErrors, errorStatusCode, 'ERR-VAL-02');
             }
 
-            return errorResponse(res, 'Format data tidak valid', [err.message], 422, 'ERR-VAL-01');
+            return errorResponse(res, 'Format data tidak valid', [err.message], errorStatusCode, 'ERR-VAL-01');
         }
     };
 }

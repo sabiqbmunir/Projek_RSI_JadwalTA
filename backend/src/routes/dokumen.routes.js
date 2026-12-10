@@ -9,6 +9,8 @@ const {
     idParamSchema,
     uploadPendaftaranBodySchema,
     listPendaftaranQuerySchema,
+    requiredJenisSidangQuerySchema,
+    requireJenisSidangBodyOrQuery,
     listRekognisiQuerySchema,
     updateBerkasStatusBodySchema
 } = require('../validators/dokumen.validator');
@@ -34,6 +36,7 @@ router.get(
     '/pendaftaran/:id/file',
     authenticateJWT,
     validateRequest(idParamSchema, 'params'),
+    validateRequest(requiredJenisSidangQuerySchema, 'query', 400),
     dokumenController.downloadPendaftaranFile
 );
 
@@ -42,15 +45,17 @@ router.delete(
     authenticateJWT,
     requireRole(['User', 'SuperAdmin']),
     validateRequest(idParamSchema, 'params'),
+    validateRequest(requiredJenisSidangQuerySchema, 'query', 400),
     dokumenController.deletePendaftaran
 );
 
-// Update status Dokumen_Pendaftaran (approve / reject) & sinkronkan status Berkas_Pendaftaran - khusus SuperAdmin
+// Update status dokumen pendaftaran (approve / reject) & sinkronkan status berkas induk per jenis sidang - khusus SuperAdmin
 router.patch(
     '/pendaftaran/:id/status',
     authenticateJWT,
     requireRole('SuperAdmin'),
     validateRequest(idParamSchema, 'params'),
+    requireJenisSidangBodyOrQuery,
     validateRequest(updateBerkasStatusBodySchema),
     dokumenController.updateDokumenPendaftaranStatus
 );

@@ -6,7 +6,7 @@
      1. Mahasiswa tambahan + Topik_Skripsi (password: password123)
      2. Ruangan tambahan
      3. Pembimbing (status 'Disetujui' untuk Tabel 1 & 'Menunggu' untuk Tabel 2)
-     4. Berkas_Pendaftaran + Dokumen_Pendaftaran (Sempro, Semhas, Sidang TA, Turnitin)
+     4. Berkas_Pendaftaran_Sempro / Berkas_Pendaftaran_SidangTA + Dokumen_Pendaftaran_Sempro / Dokumen_Pendaftaran_SidangTA (Sempro, Semhas, Sidang TA, Turnitin)
      5. Rekognisi (status 'approve' dan NULL/Menunggu)
      6. Jadwal & Menguji (Sempro & Sidang TA, masing-masing 4 dosen)
      7. Jadwal_Kosong_Dosen & Jadwal_Kosong_Sesi (untuk Generate Jadwal Otomatis)
@@ -137,84 +137,84 @@ IF NOT EXISTS (SELECT 1 FROM dbo.Pembimbing WHERE nim = 'M0523007' AND nip = '19
     VALUES ('M0523007', '197501012000011001', N'Menunggu', '2026-11-18');
 
 /* ==========================================================
-   4. BERKAS PENDAFTARAN & DOKUMEN PENDAFTARAN
+   4. BERKAS PENDAFTARAN & DOKUMEN PENDAFTARAN (PER JENIS SIDANG)
    ========================================================== */
--- 4.1 Rafa (M0521088) - Sempro & Semhas (approve)
-IF NOT EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran WHERE nim = 'M0521088' AND jenis_sidang = N'Sempro')
-    INSERT INTO dbo.Berkas_Pendaftaran (nim, jenis_sidang, [status]) VALUES ('M0521088', N'Sempro', 'approve');
+-- 4.1 Rafa (M0521088) - Sempro & Semhas (approve -> Berkas_Pendaftaran_Sempro)
+IF NOT EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran_Sempro WHERE nim = 'M0521088')
+    INSERT INTO dbo.Berkas_Pendaftaran_Sempro (nim, [status]) VALUES ('M0521088', 'approve');
 
-DECLARE @brk_rafa_sempro INT = (SELECT TOP 1 id_berkas FROM dbo.Berkas_Pendaftaran WHERE nim = 'M0521088' AND jenis_sidang = N'Sempro');
+DECLARE @brk_rafa_sempro INT = (SELECT TOP 1 id_berkas FROM dbo.Berkas_Pendaftaran_Sempro WHERE nim = 'M0521088' ORDER BY id_berkas ASC);
 
-IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_berkas_sempro_M0521088.pdf')
-    INSERT INTO dbo.Dokumen_Pendaftaran (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
+IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran_Sempro WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_berkas_sempro_M0521088.pdf')
+    INSERT INTO dbo.Dokumen_Pendaftaran_Sempro (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
     VALUES (@brk_rafa_sempro, N'Berkas Pendaftaran', N'Berkas_Pendaftaran_Sempro_Rafa.pdf', N'uploads/dokumen_mahasiswa/seed_berkas_sempro_M0521088.pdf', 'pdf', 801, '2026-11-05 09:15:00', N'approve');
 
-IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_turnitin_sempro_M0521088.pdf')
-    INSERT INTO dbo.Dokumen_Pendaftaran (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
+IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran_Sempro WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_turnitin_sempro_M0521088.pdf')
+    INSERT INTO dbo.Dokumen_Pendaftaran_Sempro (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
     VALUES (@brk_rafa_sempro, N'Turnitin', N'Laporan_Turnitin_Sempro_Rafa.pdf', N'uploads/dokumen_mahasiswa/seed_turnitin_sempro_M0521088.pdf', 'pdf', 811, '2026-11-05 09:17:00', N'approve');
 
-IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_berkas_semhas_M0521088.pdf')
-    INSERT INTO dbo.Dokumen_Pendaftaran (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
+IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran_Sempro WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_berkas_semhas_M0521088.pdf')
+    INSERT INTO dbo.Dokumen_Pendaftaran_Sempro (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
     VALUES (@brk_rafa_sempro, N'Berkas Pendaftaran (Semhas)', N'Berkas_Pendaftaran_Semhas_Rafa.pdf', N'uploads/dokumen_mahasiswa/seed_berkas_semhas_M0521088.pdf', 'pdf', 809, '2026-11-22 10:10:00', N'approve');
 
-IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_turnitin_semhas_M0521088.pdf')
-    INSERT INTO dbo.Dokumen_Pendaftaran (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
+IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran_Sempro WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_turnitin_semhas_M0521088.pdf')
+    INSERT INTO dbo.Dokumen_Pendaftaran_Sempro (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
     VALUES (@brk_rafa_sempro, N'Turnitin (Semhas)', N'Laporan_Turnitin_Semhas_Rafa.pdf', N'uploads/dokumen_mahasiswa/seed_turnitin_semhas_M0521088.pdf', 'pdf', 819, '2026-11-22 10:12:00', N'approve');
 
--- 4.2 Rafa (M0521088) - Sidang TA (approve)
-IF NOT EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran WHERE nim = 'M0521088' AND jenis_sidang = N'Sidang TA')
-    INSERT INTO dbo.Berkas_Pendaftaran (nim, jenis_sidang, [status]) VALUES ('M0521088', N'Sidang TA', 'approve');
+-- 4.2 Rafa (M0521088) - Sidang TA (approve -> Berkas_Pendaftaran_SidangTA)
+IF NOT EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran_SidangTA WHERE nim = 'M0521088')
+    INSERT INTO dbo.Berkas_Pendaftaran_SidangTA (nim, [status]) VALUES ('M0521088', 'approve');
 
-DECLARE @brk_rafa_ta INT = (SELECT TOP 1 id_berkas FROM dbo.Berkas_Pendaftaran WHERE nim = 'M0521088' AND jenis_sidang = N'Sidang TA');
+DECLARE @brk_rafa_ta INT = (SELECT TOP 1 id_berkas FROM dbo.Berkas_Pendaftaran_SidangTA WHERE nim = 'M0521088' ORDER BY id_berkas ASC);
 
-IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_berkas_sidang_M0521088.pdf')
-    INSERT INTO dbo.Dokumen_Pendaftaran (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
+IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran_SidangTA WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_berkas_sidang_M0521088.pdf')
+    INSERT INTO dbo.Dokumen_Pendaftaran_SidangTA (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
     VALUES (@brk_rafa_ta, N'Berkas Pendaftaran', N'Berkas_Pendaftaran_SidangTA_Rafa.pdf', N'uploads/dokumen_mahasiswa/seed_berkas_sidang_M0521088.pdf', 'pdf', 803, '2026-11-29 13:20:00', N'approve');
 
-IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_turnitin_sidang_M0521088.pdf')
-    INSERT INTO dbo.Dokumen_Pendaftaran (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
+IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran_SidangTA WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_turnitin_sidang_M0521088.pdf')
+    INSERT INTO dbo.Dokumen_Pendaftaran_SidangTA (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
     VALUES (@brk_rafa_ta, N'Turnitin', N'Laporan_Turnitin_SidangTA_Rafa.pdf', N'uploads/dokumen_mahasiswa/seed_turnitin_sidang_M0521088.pdf', 'pdf', 812, '2026-11-29 13:25:00', N'approve');
 
--- 4.3 Sabiq (L0225036) - Sempro (approve)
-IF NOT EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran WHERE nim = 'L0225036' AND jenis_sidang = N'Sempro')
-    INSERT INTO dbo.Berkas_Pendaftaran (nim, jenis_sidang, [status]) VALUES ('L0225036', N'Sempro', 'approve');
+-- 4.3 Sabiq (L0225036) - Sempro (approve -> Berkas_Pendaftaran_Sempro)
+IF NOT EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran_Sempro WHERE nim = 'L0225036')
+    INSERT INTO dbo.Berkas_Pendaftaran_Sempro (nim, [status]) VALUES ('L0225036', 'approve');
 
-DECLARE @brk_sabiq_sempro INT = (SELECT TOP 1 id_berkas FROM dbo.Berkas_Pendaftaran WHERE nim = 'L0225036' AND jenis_sidang = N'Sempro');
+DECLARE @brk_sabiq_sempro INT = (SELECT TOP 1 id_berkas FROM dbo.Berkas_Pendaftaran_Sempro WHERE nim = 'L0225036' ORDER BY id_berkas ASC);
 
-IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_berkas_sempro_L0225036.pdf')
-    INSERT INTO dbo.Dokumen_Pendaftaran (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
+IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran_Sempro WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_berkas_sempro_L0225036.pdf')
+    INSERT INTO dbo.Dokumen_Pendaftaran_Sempro (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
     VALUES (@brk_sabiq_sempro, N'Berkas Pendaftaran', N'Berkas_Pendaftaran_Sempro_Sabiq.pdf', N'uploads/dokumen_mahasiswa/seed_berkas_sempro_L0225036.pdf', 'pdf', 799, '2026-11-25 11:00:00', N'approve');
 
-IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_turnitin_sempro_L0225036.pdf')
-    INSERT INTO dbo.Dokumen_Pendaftaran (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
+IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran_Sempro WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_turnitin_sempro_L0225036.pdf')
+    INSERT INTO dbo.Dokumen_Pendaftaran_Sempro (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
     VALUES (@brk_sabiq_sempro, N'Turnitin', N'Laporan_Turnitin_Sempro_Sabiq.pdf', N'uploads/dokumen_mahasiswa/seed_turnitin_sempro_L0225036.pdf', 'pdf', 809, '2026-11-25 11:05:00', N'approve');
 
 -- 4.4 Alya (M0522014) - Sempro (approve, belum dijadwalkan -> siap Generate Jadwal Otomatis)
-IF NOT EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran WHERE nim = 'M0522014' AND jenis_sidang = N'Sempro')
-    INSERT INTO dbo.Berkas_Pendaftaran (nim, jenis_sidang, [status]) VALUES ('M0522014', N'Sempro', 'approve');
+IF NOT EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran_Sempro WHERE nim = 'M0522014')
+    INSERT INTO dbo.Berkas_Pendaftaran_Sempro (nim, [status]) VALUES ('M0522014', 'approve');
 
-DECLARE @brk_alya_sempro INT = (SELECT TOP 1 id_berkas FROM dbo.Berkas_Pendaftaran WHERE nim = 'M0522014' AND jenis_sidang = N'Sempro');
+DECLARE @brk_alya_sempro INT = (SELECT TOP 1 id_berkas FROM dbo.Berkas_Pendaftaran_Sempro WHERE nim = 'M0522014' ORDER BY id_berkas ASC);
 
-IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_berkas_sempro_M0522014.pdf')
-    INSERT INTO dbo.Dokumen_Pendaftaran (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
+IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran_Sempro WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_berkas_sempro_M0522014.pdf')
+    INSERT INTO dbo.Dokumen_Pendaftaran_Sempro (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
     VALUES (@brk_alya_sempro, N'Berkas Pendaftaran', N'Berkas_Pendaftaran_Sempro_Alya.pdf', N'uploads/dokumen_mahasiswa/seed_berkas_sempro_M0522014.pdf', 'pdf', 797, '2026-12-01 09:00:00', N'approve');
 
-IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_turnitin_sempro_M0522014.pdf')
-    INSERT INTO dbo.Dokumen_Pendaftaran (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
+IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran_Sempro WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_turnitin_sempro_M0522014.pdf')
+    INSERT INTO dbo.Dokumen_Pendaftaran_Sempro (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
     VALUES (@brk_alya_sempro, N'Turnitin', N'Laporan_Turnitin_Sempro_Alya.pdf', N'uploads/dokumen_mahasiswa/seed_turnitin_sempro_M0522014.pdf', 'pdf', 807, '2026-12-01 09:05:00', N'approve');
 
 -- 4.5 Dimas (L0224019) - Sempro (masih Diproses / reject agar Admin punya contoh dokumen untuk di-approve/reject)
-IF NOT EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran WHERE nim = 'L0224019' AND jenis_sidang = N'Sempro')
-    INSERT INTO dbo.Berkas_Pendaftaran (nim, jenis_sidang, [status]) VALUES ('L0224019', N'Sempro', 'reject');
+IF NOT EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran_Sempro WHERE nim = 'L0224019')
+    INSERT INTO dbo.Berkas_Pendaftaran_Sempro (nim, [status]) VALUES ('L0224019', 'reject');
 
-DECLARE @brk_dimas_sempro INT = (SELECT TOP 1 id_berkas FROM dbo.Berkas_Pendaftaran WHERE nim = 'L0224019' AND jenis_sidang = N'Sempro');
+DECLARE @brk_dimas_sempro INT = (SELECT TOP 1 id_berkas FROM dbo.Berkas_Pendaftaran_Sempro WHERE nim = 'L0224019' ORDER BY id_berkas ASC);
 
-IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_berkas_sempro_L0224019.pdf')
-    INSERT INTO dbo.Dokumen_Pendaftaran (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
+IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran_Sempro WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_berkas_sempro_L0224019.pdf')
+    INSERT INTO dbo.Dokumen_Pendaftaran_Sempro (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
     VALUES (@brk_dimas_sempro, N'Berkas Pendaftaran', N'Berkas_Pendaftaran_Sempro_Dimas.pdf', N'uploads/dokumen_mahasiswa/seed_berkas_sempro_L0224019.pdf', 'pdf', 791, '2026-12-03 14:15:00', N'Diproses');
 
-IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_turnitin_sempro_L0224019.pdf')
-    INSERT INTO dbo.Dokumen_Pendaftaran (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
+IF NOT EXISTS (SELECT 1 FROM dbo.Dokumen_Pendaftaran_Sempro WHERE lokasi_file = N'uploads/dokumen_mahasiswa/seed_turnitin_sempro_L0224019.pdf')
+    INSERT INTO dbo.Dokumen_Pendaftaran_Sempro (id_berkas, jenis_dokumen, nama_file, lokasi_file, ekstensi_file, ukuran_file, tanggal_upload, [status])
     VALUES (@brk_dimas_sempro, N'Turnitin', N'Laporan_Turnitin_Sempro_Dimas.pdf', N'uploads/dokumen_mahasiswa/seed_turnitin_sempro_L0224019.pdf', 'pdf', 779, '2026-12-03 14:18:00', N'Diproses');
 
 /* ==========================================================

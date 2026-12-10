@@ -4,24 +4,59 @@ class TopikSkripsiRepository {
     /**
      * Mengambil daftar mahasiswa beserta topik skripsi mereka (jika ada).
      * Untuk fitur "Kepakaran Skripsi" di dashboard dosen.
+     * 
+     * Jika dipanggil oleh DOSEN: hanya tampilkan mahasiswa bimbingan (status 'Disetujui')
+     * Jika dipanggil oleh ADMIN/STAFF: tampilkan semua mahasiswa
      */
-    async getMahasiswaWithTopik({ page = 1, per_page = 15, search = '' }) {
+    async getMahasiswaWithTopik({ page = 1, per_page = 15, search = '', nip = null, role = null }) {
         const pool = await getPool();
         const sql = getSql();
         const offset = (page - 1) * per_page;
 
-        const countReq = pool.request();
-        let whereClause = '';
-        if (search) {
-            countReq.input('q', sql.NVarChar(100), `%${search}%`);
-            whereClause = 'WHERE m.nama LIKE @q OR m.nim LIKE @q';
+        // Normalize role
+        const normalizedRole = String(role || '').toLowerCase();
+        const isDosen = normalizedRole.includes('dosen') && !normalizedRole.includes('admin') && !normalizedRole.includes('staff');
+
+        // Build WHERE clause
+        let whereConditions = [];
+        
+        // Filter untuk dosen: hanya mahasiswa bimbingan dengan status 'Disetujui'
+        if (isDosen && nip) {
+            whereConditions.push(`
+                EXISTS (
+                    SELECT 1 FROM Pembimbing p 
+                    WHERE p.nim = m.nim 
+                    AND p.nip = @nip 
+                    AND LOWER(LTRIM(RTRIM(p.[status]))) = 'disetujui'
+                )
+            `);
         }
 
-        const countRes = await countReq.query(`SELECT COUNT(*) AS total FROM Mahasiswa m ${whereClause}`);
+        // Filter search
+        if (search) {
+            whereConditions.push('(m.nama LIKE @q OR m.nim LIKE @q)');
+        }
+
+        const whereClause = whereConditions.length > 0 
+            ? 'WHERE ' + whereConditions.join(' AND ')
+            : '';
+
+        // Count query
+        const countReq = pool.request();
+        if (search) countReq.input('q', sql.NVarChar(100), `%${search}%`);
+        if (isDosen && nip) countReq.input('nip', sql.VarChar(50), nip);
+
+        const countRes = await countReq.query(`
+            SELECT COUNT(*) AS total 
+            FROM Mahasiswa m 
+            ${whereClause}
+        `);
         const total = countRes.recordset[0].total;
 
+        // Data query
         const dataReq = pool.request();
         if (search) dataReq.input('q', sql.NVarChar(100), `%${search}%`);
+        if (isDosen && nip) dataReq.input('nip', sql.VarChar(50), nip);
         dataReq.input('offset', sql.Int, offset);
         dataReq.input('per_page', sql.Int, per_page);
 

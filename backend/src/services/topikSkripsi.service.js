@@ -27,16 +27,23 @@ class TopikSkripsiService {
     /**
      * Mendapatkan daftar mahasiswa beserta topik kepakaran mereka.
      * Untuk ditampilkan di dashboard dosen.
+     * 
+     * Jika dipanggil oleh DOSEN: hanya tampilkan mahasiswa bimbingan
+     * Jika dipanggil oleh ADMIN/STAFF: tampilkan semua mahasiswa
      */
     async getMahasiswaWithTopik(filters) {
         const page = parseInt(filters.page) || 1;
         const per_page = parseInt(filters.per_page) || 15;
         const search = filters.search || '';
+        const nip = filters.nip || null;
+        const role = filters.role || null;
 
         const result = await topikSkripsiRepository.getMahasiswaWithTopik({
             page,
             per_page,
-            search
+            search,
+            nip,
+            role
         });
 
         return {

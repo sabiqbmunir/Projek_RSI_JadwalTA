@@ -11,7 +11,9 @@ class TopikSkripsiController {
             const filters = {
                 page: req.query.page,
                 per_page: req.query.per_page,
-                search: req.query.search
+                search: req.query.search,
+                nip: req.user?.nip || null,  // NIP dosen dari JWT token
+                role: req.user?.role || null  // Role user dari JWT token
             };
 
             const result = await topikSkripsiService.getMahasiswaWithTopik(filters);

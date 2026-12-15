@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, Download, ExternalLink, Eye, FileText, Trash2, X } from "lucide-react";
 import { authApi } from "../api/auth.js";
+import { launchFileFlyFromElement, launchFileFlyFromRect } from "../utils/flyToDownload.js";
 
 export const MAX_DOC_SIZE = 20 * 1024 * 1024; // 20 MB
 export const ALLOWED_DOC_EXT = [".pdf", ".doc", ".docx"];
@@ -98,7 +99,8 @@ export function useDocumentViewer(onNotify) {
     }
   };
 
-  const downloadDocument = async (kind, doc) => {
+  const downloadDocument = async (kind, doc, sourceEl = null) => {
+    const originRect = sourceEl?.getBoundingClientRect?.() || null;
     const id = doc.id_dokumen ?? doc.id_rekognisi;
     const key = `${kind}-${doc.jenis_sidang || ""}-${id}`;
     if (downloadingKey === key) return;
@@ -112,6 +114,7 @@ export function useDocumentViewer(onNotify) {
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
+      launchFileFlyFromRect(originRect);
       setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
     } catch (err) {
       if (onNotify) onNotify(err?.message || "Gagal mengunduh dokumen.");
@@ -161,7 +164,8 @@ export function PdfPreviewModal({ previewState, onClose }) {
                 <a
                   href={previewState.blobUrl}
                   download={previewState.fileName}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0ea5e9] px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-600"
+                  onClick={(e) => launchFileFlyFromElement(e.currentTarget)}
+                  className="inline-flex items-center gap-1.5 rounded-lg brand-gradient px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-600"
                 >
                   <Download size={13} />
                   <span>Unduh</span>
@@ -215,6 +219,8 @@ export function DokumenListTable({
   onDelete,
   deletingId = null,
   onReupload = null,
+  emptyText = null,
+  footer = null,
 }) {
   const [confirmId, setConfirmId] = useState(null);
   const hasStatusCol = showStatus || Boolean(onUpdateStatus);
@@ -256,7 +262,7 @@ export function DokumenListTable({
             ) : documents.length === 0 ? (
               <tr>
                 <td colSpan={totalCols} className="px-6 py-8 text-center text-slate-400">
-                  Belum ada dokumen yang diunggah.
+                  {emptyText || "Belum ada dokumen yang diunggah."}
                 </td>
               </tr>
             ) : (
@@ -273,6 +279,7 @@ export function DokumenListTable({
                 const isUpdatingStatus =
                   Boolean(docId) && (updatingStatusId === docRowKey || updatingStatusId === docId);
                 const isRejected = statusVal === "reject";
+                const isReviewed = doc.is_reviewed === true;
 
                 return (
                   <tr key={docRowKey} className="transition-colors hover:bg-slate-50/60">
@@ -287,6 +294,11 @@ export function DokumenListTable({
                           {!isAvailable && (
                             <span className="mt-1 inline-block rounded bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700 border border-amber-200">
                               File fisik belum ada di server (data awal DB)
+                            </span>
+                          )}
+                          {isReviewed && onUpdateStatus && (
+                            <span className="mt-1 inline-block rounded bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-blue-700 border border-blue-200">
+                              ✓ Sudah direview • Menunggu mahasiswa upload ulang
                             </span>
                           )}
                         </div>
@@ -354,10 +366,10 @@ export function DokumenListTable({
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
-                                disabled={isUpdatingStatus}
+                                disabled={isUpdatingStatus || isReviewed}
                                 onClick={() => onUpdateStatus(doc, "approve")}
-                                title="Approve dokumen"
-                                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                                title={isReviewed ? "Dokumen sudah direview. Menunggu mahasiswa upload ulang." : "Approve dokumen"}
+                                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                                   statusVal === "approve"
                                     ? "bg-emerald-600 text-white shadow-xs"
                                     : "border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white"
@@ -368,10 +380,10 @@ export function DokumenListTable({
                               </button>
                               <button
                                 type="button"
-                                disabled={isUpdatingStatus}
+                                disabled={isUpdatingStatus || isReviewed}
                                 onClick={() => onUpdateStatus(doc, "reject")}
-                                title="Reject dokumen"
-                                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                                title={isReviewed ? "Dokumen sudah direview. Menunggu mahasiswa upload ulang." : "Reject dokumen"}
+                                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                                   statusVal === "reject"
                                     ? "bg-rose-600 text-white shadow-xs"
                                     : "border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white"
@@ -402,7 +414,7 @@ export function DokumenListTable({
                         <button
                           type="button"
                           disabled={!isAvailable || isDownloading}
-                          onClick={() => viewer?.downloadDocument(kind, doc)}
+                          onClick={(e) => viewer?.downloadDocument(kind, doc, e.currentTarget)}
                           title={isAvailable ? "Unduh dokumen" : "File fisik tidak tersedia"}
                           className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                         >
@@ -464,6 +476,7 @@ export function DokumenListTable({
           </tbody>
         </table>
       </div>
+      {footer}
     </section>
   );
 }

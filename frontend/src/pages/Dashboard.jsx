@@ -4,14 +4,6 @@ import { authApi, tokenStorage } from "../api/auth.js";
 import MahasiswaDashboard from "../components/mahasiswa/MahasiswaDashboard.jsx";
 import StaffDashboard from "../components/staff/StaffDashboard.jsx";
 
-const INITIAL_NILAI_LIST = [
-  { nim: "M0521088", nama: "Rafa Khrisna Daneshwara", sempro: "86.5", semhas: "88.0", sidang_akhir: "89.6" },
-  { nim: "L0225036", nama: "M. Sabiq Badrul Munir", sempro: "86.2", semhas: "", sidang_akhir: "" },
-  { nim: "M0522014", nama: "Alya Putri Maharani", sempro: "84.0", semhas: "", sidang_akhir: "" },
-  { nim: "L0224019", nama: "Dimas Pratama Putra", sempro: "", semhas: "", sidang_akhir: "" },
-  { nim: "M0523007", nama: "Nadia Kusuma Dewi", sempro: "", semhas: "", sidang_akhir: "" },
-];
-
 const INITIAL_AUDIT_FILTERS = {
   page: 1,
   per_page: 10,
@@ -53,7 +45,6 @@ export default function Dashboard() {
   const [pendingRequests, setPendingRequests] = useState([]);
   const [approvedStudents, setApprovedStudents] = useState([]);
   const [approvingNim, setApprovingNim] = useState(null);
-  const [nilaiList, setNilaiList] = useState(INITIAL_NILAI_LIST);
   const [jadwalList, setJadwalList] = useState([]);
   const [jadwalLoading, setJadwalLoading] = useState(false);
   const [generateModalOpen, setGenerateModalOpen] = useState(false);
@@ -315,16 +306,6 @@ export default function Dashboard() {
     }
   }, []);
 
-  const handleUpdateNilai = (rowIndex, field, value) => {
-    setNilaiList((prev) =>
-      prev.map((item, idx) => (idx === rowIndex ? { ...item, [field]: value } : item))
-    );
-  };
-
-  const handleSaveNilai = (nim) => {
-    notify(`Perubahan nilai untuk NIM ${nim} berhasil disimpan ke basis data!`);
-  };
-
   const handleUpdateAuditFilters = useCallback(
     (patch) => {
       const next = { ...auditFilters, ...patch };
@@ -423,6 +404,7 @@ export default function Dashboard() {
         jadwalList={jadwalList}
         jadwalLoading={jadwalLoading}
         onRefreshJadwal={() => refreshJadwal()}
+        onRefreshProfile={() => refreshProfile(currentUser)}
       />
     );
   }
@@ -448,9 +430,6 @@ export default function Dashboard() {
       setShowAddDosenModal={setShowAddDosenModal}
       newDosenForm={newDosenForm}
       setNewDosenForm={setNewDosenForm}
-      nilaiList={nilaiList}
-      onUpdateNilai={handleUpdateNilai}
-      onSaveNilai={handleSaveNilai}
       approvedStudents={approvedStudents}
       pendingRequests={pendingRequests}
       approvingNim={approvingNim}

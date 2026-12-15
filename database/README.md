@@ -1,0 +1,44 @@
+# Skrip Database — Penjadwalan Tugas Akhir
+
+Database: **`[Penjadwalan Tugas Akhir]`** (SQL Server).
+
+## File
+
+| File | Isi |
+|------|-----|
+| `00_skema_lengkap.sql` | Skema lengkap database terkini (tabel, kunci, index, trigger, view; tanpa data). Dihasilkan otomatis oleh `ekspor-skema.ps1` **dari database bersama**, karena di sana ada objek yang tidak tercatat di skrip mana pun (mis. trigger `trg_Detail_Nilai_ValidasiDosen`, view `vw_Rekap_Nilai`). Pakai ini untuk membuat database baru dari nol. *(Belum ada: dibuat setelah migrasi 12 dijalankan di DB bersama, lihat bawah.)* |
+| `04_` – `12_*.sql` | Riwayat migrasi bernomor. Jalankan berurutan pada database yang sudah ada. |
+| `ekspor-skema.ps1` | Mengekspor ulang `00_skema_lengkap.sql` dari database. |
+| `arsip/` | Skrip lama untuk database `PenjadwalanTA` (skema awal). **Tidak dipakai lagi.** |
+
+## Membuat database baru
+
+1. Jalankan `00_skema_lengkap.sql` (SSMS, atau `sqlcmd -S <server> -E -I -i 00_skema_lengkap.sql`).
+2. Isi data contoh (opsional): `07_seed_data_lengkap.sql`.
+
+Bila membangun ulang dari riwayat migrasi, urutannya **06 → 08 → 09 → 10 → 11 → 12**, lalu seed **07**
+(sudah diuji dari database kosong; seed aman dijalankan ulang). Skrip 07 memakai skema terbaru
+(tabel `Sesi`, `Menguji.peran`, dll.), jadi dijalankan paling akhir. 09 perlu
+`QUOTED_IDENTIFIER ON` (`sqlcmd -I`).
+
+## Menjalankan migrasi pada database yang sudah ada
+
+```powershell
+node backend/scripts/run-sql-file.js database/12_rapikan_penjadwalan.sql
+```
+
+- Memakai koneksi dari `backend/.env`.
+- Seluruh isi file berjalan dalam **satu transaksi**. Bila ada yang gagal, tidak ada perubahan yang disimpan.
+- Skrip aman dijalankan ulang.
+
+Setelah migrasi, ekspor ulang skema agar file di repo sama dengan database:
+
+```powershell
+$env:DB_PASSWORD = '<password>'; powershell -ExecutionPolicy Bypass -File database/ekspor-skema.ps1 -Server <server> -User sa
+```
+
+## Aturan
+
+- Jangan mengubah tabel langsung dari DBeaver/SSMS tanpa skrip migrasi bernomor baru.
+- Setiap migrasi baru: buat `NN_nama.sql` yang idempoten, jalankan, lalu ekspor ulang `00_skema_lengkap.sql`.
+- Alur & relasi tabel penjadwalan: lihat `docs/ALUR_PENJADWALAN.md`.

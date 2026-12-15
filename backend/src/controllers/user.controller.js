@@ -8,8 +8,8 @@ class UserController {
      */
     async getDosenList(req, res, next) {
         try {
-            const page = Math.max(1, parseInt(req.query.page || '1', 10));
-            const per_page = Math.min(100, Math.max(1, parseInt(req.query.per_page || '15', 10)));
+            const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+            const per_page = Math.min(100, Math.max(1, parseInt(req.query.per_page, 10) || 15));
             const search = req.query.q || '';
 
             const { data, total } = await userService.getDosenList({ page, per_page, search });
@@ -51,8 +51,8 @@ class UserController {
      */
     async getMahasiswaList(req, res, next) {
         try {
-            const page = Math.max(1, parseInt(req.query.page || '1', 10));
-            const per_page = Math.min(100, Math.max(1, parseInt(req.query.per_page || '15', 10)));
+            const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+            const per_page = Math.min(100, Math.max(1, parseInt(req.query.per_page, 10) || 15));
             const search = req.query.q || '';
 
             const { data, total } = await userService.getMahasiswaList({ page, per_page, search });

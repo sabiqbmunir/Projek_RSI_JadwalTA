@@ -47,7 +47,7 @@ export default function RegisterActions({ form, submitLabel }) {
           type="submit"
           loading={status.loading}
           icon={ArrowRight}
-          className="h-12 w-full bg-sky-500 px-6 text-sm shadow-[0_10px_18px_-8px_rgba(14,165,233,0.5)] hover:bg-sky-600 md:w-auto md:min-w-[244px]"
+          className="h-12 w-full brand-gradient px-6 text-sm btn-primary-shadow md:w-auto md:min-w-[244px]"
         >
           {submitLabel}
         </Button>

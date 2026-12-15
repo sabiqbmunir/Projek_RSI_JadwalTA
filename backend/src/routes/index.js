@@ -13,6 +13,7 @@ const constraintRoutes = require('./constraint.routes');
 const syncRoutes = require('./sync.routes');
 const templateRoutes = require('./template.routes');
 const topikSkripsiRoutes = require('./topikSkripsi.routes');
+const sesiRoutes = require('./sesi.routes');
 
 // Prefix /api/v1/
 router.use('/auth', authRoutes);
@@ -26,6 +27,7 @@ router.use('/constraint', constraintRoutes);
 router.use('/sync', syncRoutes);
 router.use('/templates', templateRoutes);
 router.use('/topik-skripsi', topikSkripsiRoutes);
+router.use('/sesi', sesiRoutes);
 router.use('/', userRoutes);
 
 // Root health check endpoint

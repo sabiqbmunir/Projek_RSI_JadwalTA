@@ -16,7 +16,18 @@ const {
 router.post('/login', validateRequest(loginSchema), authController.login);
 router.post('/register/mahasiswa', validateRequest(registerMahasiswaSchema), authController.registerMahasiswa);
 router.post('/register/dosen', validateRequest(registerDosenSchema), authController.registerDosen);
-router.post('/register', authController.register);
+// Registrasi universal: validasi dengan skema yang sesuai peran (sebelumnya tanpa validasi sama sekali)
+router.post(
+    '/register',
+    (req, res, next) => {
+        // Simpan peran sebelum validasi, karena skema Zod membuang field yang tidak dikenal (termasuk role)
+        req.registerRole = String(req.body?.role || '').toLowerCase();
+        return req.registerRole === 'dosen'
+            ? validateRequest(registerDosenSchema)(req, res, next)
+            : validateRequest(registerMahasiswaSchema)(req, res, next);
+    },
+    authController.register
+);
 router.post('/forgot-password', validateRequest(forgotPasswordSchema), authController.forgotPassword);
 router.get('/reset-password/confirm', authController.confirmPasswordReset);
 router.get('/reset-password/verify', authController.verifyResetToken);

@@ -41,7 +41,7 @@ const { requireRole } = require('../middlewares/rbac.middleware');
 router.get(
     '/mahasiswa',
     authenticateJWT,
-    requireRole(['dosen', 'staff', 'admin']),
+    requireRole(['SuperAdmin', 'Admin']),
     topikSkripsiController.getMahasiswaWithTopik
 );
 
@@ -60,7 +60,7 @@ router.get(
 router.get(
     '/kepakaran',
     authenticateJWT,
-    requireRole(['dosen', 'staff', 'admin']),
+    requireRole(['SuperAdmin', 'Admin']),
     topikSkripsiController.getAvailableKepakaran
 );
 
@@ -87,7 +87,7 @@ router.get(
 router.get(
     '/:nim',
     authenticateJWT,
-    requireRole(['dosen', 'staff', 'admin']),
+    requireRole(['SuperAdmin', 'Admin']),
     topikSkripsiController.getTopikByNim
 );
 
@@ -126,7 +126,7 @@ router.get(
 router.put(
     '/:nim',
     authenticateJWT,
-    requireRole(['dosen', 'staff', 'admin']),
+    requireRole(['SuperAdmin', 'Admin']),
     topikSkripsiController.updateTopikSkripsi
 );
 

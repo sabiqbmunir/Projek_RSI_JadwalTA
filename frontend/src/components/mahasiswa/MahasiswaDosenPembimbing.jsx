@@ -95,7 +95,7 @@ export default function MahasiswaDosenPembimbing({
         </div>
         <div className="inline-flex items-center gap-2 rounded-full bg-sky-50 px-4 py-1.5 text-xs font-bold text-sky-800 border border-sky-200">
           <span>Status Pengajuan:</span>
-          <span className="font-extrabold text-[#0284c7]">{effectiveCount} / 2 Dosen Terpilih</span>
+          <span className="font-extrabold text-brand-700">{effectiveCount} / 2 Dosen Terpilih</span>
         </div>
       </div>
 
@@ -146,10 +146,10 @@ export default function MahasiswaDosenPembimbing({
                             isApproved
                               ? "bg-emerald-600 text-white cursor-default"
                               : isPending
-                              ? "bg-amber-500 text-white cursor-default"
+                              ? "bg-orange-700 text-white cursor-default"
                               : effectiveCount >= 2 || isSubmitting
                               ? "bg-slate-200 text-slate-400 cursor-not-allowed"
-                              : "bg-[#0ea5e9] text-white hover:bg-sky-600 active:scale-[.98]"
+                              : "brand-gradient text-white hover:bg-sky-600 active:scale-[.98]"
                           }`}
                         >
                           {isApproved ? (
@@ -202,7 +202,7 @@ export default function MahasiswaDosenPembimbing({
                 onClick={() => setPage(n)}
                 className={`${pageBtn} ${
                   n === page
-                    ? "border-[#0ea5e9] bg-[#0ea5e9] text-white shadow-xs"
+                    ? "border-brand-500 brand-gradient text-white shadow-xs"
                     : "text-slate-600 hover:bg-slate-50"
                 }`}
               >

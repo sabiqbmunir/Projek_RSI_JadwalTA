@@ -3,6 +3,7 @@ const dokumenRepository = require('../repositories/dokumen.repository');
 const authRepository = require('../repositories/auth.repository');
 const { UPLOAD_CATEGORIES } = require('../config/upload');
 const { normalizeRole } = require('../middlewares/rbac.middleware');
+const { STATUS_SIDANG } = require('../utils/statusSidang');
 const {
     saveUploadedFile,
     resolveSafeStoredPath,
@@ -71,15 +72,15 @@ class DokumenService {
      * dan diganti dengan dokumen baru (re-upload). Jika statusnya bukan 'reject', akan mengembalikan error.
      * 
      * Validasi tambahan:
-     * - Untuk Sidang TA: mahasiswa harus sudah lulus Sempro
+     * - Untuk Semhas & Sidang TA: mahasiswa harus sudah lulus Sempro
      */
     async uploadDokumenPendaftaran({ actor, file, jenisSidang, jenisDokumen, ip = '127.0.0.1' }) {
         if (!actor?.nim) {
             throw new AppError('Hanya akun mahasiswa dengan NIM valid yang dapat mengunggah dokumen', 403, 'ERR-AUTH-03');
         }
 
-        // Validasi status mahasiswa untuk Sidang TA
-        if (jenisSidang === 'Sidang TA') {
+        // Validasi status mahasiswa untuk Semhas & Sidang TA (keduanya mensyaratkan lulus Sempro)
+        if (jenisSidang === 'Sidang TA' || jenisSidang === 'Semhas') {
             const statusSempro = await dokumenRepository.getStatusMahasiswa({
                 nim: actor.nim,
                 jenisSidang: 'Sempro'
@@ -93,12 +94,11 @@ class DokumenService {
                 );
             }
 
-            const statusSemproNormalized = String(statusSempro.status || '').trim().toLowerCase();
-            
-            // Mahasiswa harus sudah lulus Sempro untuk upload Sidang TA
-            if (!statusSemproNormalized.includes('lulus')) {
+            // Mahasiswa harus sudah LULUS Sempro untuk upload Sidang TA.
+            // (Sebelumnya memakai .includes('lulus') sehingga status "Tidak Lulus Sidang Sempro" ikut lolos.)
+            if (String(statusSempro.status || '').trim() !== STATUS_SIDANG.LULUS_SEMPRO) {
                 throw new AppError(
-                    'Berkas tidak terupload karena status Anda tidak memenuhi syarat. Anda harus lulus Sidang Sempro terlebih dahulu sebelum dapat mengupload berkas Sidang TA.',
+                    `Berkas tidak terupload karena status Anda tidak memenuhi syarat. Anda harus lulus Sidang Sempro terlebih dahulu sebelum dapat mengupload berkas ${jenisSidang}.`,
                     403,
                     'ERR-STATUS-NOT-ELIGIBLE'
                 );
@@ -194,10 +194,9 @@ class DokumenService {
             );
         }
 
-        const statusSemproNormalized = String(statusSempro.status || '').trim().toLowerCase();
-        
-        // Mahasiswa harus sudah lulus Sempro untuk upload Rekognisi
-        if (!statusSemproNormalized.includes('lulus')) {
+        // Mahasiswa harus sudah LULUS Sempro untuk upload Rekognisi
+        // (bug lama: "Tidak Lulus Sidang Sempro" juga mengandung kata "lulus").
+        if (String(statusSempro.status || '').trim() !== STATUS_SIDANG.LULUS_SEMPRO) {
             throw new AppError(
                 'Berkas tidak terupload karena status Anda tidak memenuhi syarat. Anda harus lulus Sidang Sempro terlebih dahulu sebelum dapat mengupload dokumen Rekognisi.',
                 403,

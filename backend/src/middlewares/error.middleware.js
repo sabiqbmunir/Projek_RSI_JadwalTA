@@ -11,7 +11,9 @@ function errorHandler(err, req, res, next) {
     const message = err.isOperational ? err.message : 'Layanan tidak tersedia. Silakan coba lagi.';
     const errorCode = err.errorCode || 'ERR-SYS-01';
 
-    return errorResponse(res, message, [err.message || 'Internal Server Error'], statusCode, errorCode);
+    // Jangan bocorkan pesan error internal (mis. teks error SQL Server) ke klien
+    const errors = err.isOperational ? [err.message] : [];
+    return errorResponse(res, message, errors, statusCode, errorCode);
 }
 
 module.exports = {

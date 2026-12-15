@@ -7,12 +7,13 @@ const { JENIS_SIDANG_VALID, normalizeJenisSidang } = require('./dokumen.validato
 function normalizeKeputusan(val) {
     if (typeof val !== 'string') return val;
     const compact = val.trim().toLowerCase().replace(/[\s_-]+/g, ' ');
-    if (compact === 'lulus' || compact === 'lulus sidang sempro' || compact === 'lulus sidang akhir') {
+    if (compact === 'lulus' || compact === 'lulus sidang sempro' || compact === 'lulus semhas' || compact === 'lulus sidang akhir') {
         return 'lulus';
     }
     if (
         compact === 'tidak lulus' ||
         compact === 'tidak lulus sidang sempro' ||
+        compact === 'tidak lulus semhas' ||
         compact === 'tidak lulus sidang akhir'
     ) {
         return 'tidak_lulus';
@@ -25,7 +26,7 @@ const getRekapNilaiQuerySchema = z.object({
         .preprocess(
             normalizeJenisSidang,
             z.enum(JENIS_SIDANG_VALID, {
-                invalid_type_error: 'Filter jenis sidang harus berupa Sempro atau Sidang TA'
+                invalid_type_error: 'Filter jenis sidang harus berupa Sempro, Semhas, atau Sidang TA'
             })
         )
         .optional(),
@@ -51,8 +52,8 @@ const updateStatusSidangBodySchema = z.object({
     jenis_sidang: z.preprocess(
         normalizeJenisSidang,
         z.enum(JENIS_SIDANG_VALID, {
-            required_error: 'Jenis sidang wajib diisi (Sempro atau Sidang TA)',
-            invalid_type_error: 'Jenis sidang harus berupa Sempro atau Sidang TA'
+            required_error: 'Jenis sidang wajib diisi (Sempro, Semhas, atau Sidang TA)',
+            invalid_type_error: 'Jenis sidang harus berupa Sempro, Semhas, atau Sidang TA'
         })
     ),
     keputusan: z.preprocess(
@@ -64,8 +65,51 @@ const updateStatusSidangBodySchema = z.object({
     )
 });
 
+const getInputNilaiQuerySchema = z.object({
+    jenis_sidang: z
+        .preprocess(
+            normalizeJenisSidang,
+            z.enum(JENIS_SIDANG_VALID, {
+                invalid_type_error: 'Filter jenis sidang harus berupa Sempro, Semhas, atau Sidang TA'
+            })
+        )
+        .optional(),
+    scope: z.enum(['diuji', 'semua']).optional(),
+    q: z.string().trim().max(100).optional(),
+    prodi: z.string().trim().max(500).optional(),
+    angkatan: z.string().trim().max(200).optional(),
+    status: z.string().trim().max(500).optional(),
+    page: z.coerce.number().int().min(1).default(1),
+    per_page: z.coerce.number().int().min(1).max(100).default(10)
+});
+
+const saveNilaiBodySchema = z.object({
+    jenis_sidang: z.preprocess(
+        normalizeJenisSidang,
+        z.enum(JENIS_SIDANG_VALID, {
+            required_error: 'Jenis sidang wajib diisi (Sempro, Semhas, atau Sidang TA)',
+            invalid_type_error: 'Jenis sidang harus berupa Sempro, Semhas, atau Sidang TA'
+        })
+    ),
+    nilai: z.preprocess(
+        (v) => (typeof v === 'string' && v.trim() !== '' ? Number(v.replace(',', '.')) : v),
+        z
+            .number({
+                required_error: 'Nilai wajib diisi',
+                invalid_type_error: 'Nilai harus berupa angka'
+            })
+            .min(0, { message: 'Nilai minimal 0' })
+            .max(100, { message: 'Nilai maksimal 100' })
+            .refine((n) => Number.isFinite(n) && Math.abs(Math.round(n * 100) - n * 100) < 1e-6, {
+                message: 'Nilai maksimal 2 angka di belakang koma'
+            })
+    )
+});
+
 module.exports = {
     getRekapNilaiQuerySchema,
     nimParamSchema,
-    updateStatusSidangBodySchema
+    updateStatusSidangBodySchema,
+    getInputNilaiQuerySchema,
+    saveNilaiBodySchema
 };

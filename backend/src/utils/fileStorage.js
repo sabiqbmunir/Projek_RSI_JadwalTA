@@ -74,8 +74,13 @@ function hasValidFileSignature(buffer, ext) {
     }
 
     if (ext === 'doc') {
-        return buffer.length >= OLE2_DOC_MAGIC.length &&
-            buffer.subarray(0, OLE2_DOC_MAGIC.length).equals(OLE2_DOC_MAGIC);
+        // Word 97-2003 biner (OLE2)
+        if (buffer.length >= OLE2_DOC_MAGIC.length &&
+            buffer.subarray(0, OLE2_DOC_MAGIC.length).equals(OLE2_DOC_MAGIC)) {
+            return true;
+        }
+        // Dokumen RTF yang disimpan dengan ekstensi .doc (mis. template FORM-TA-03/04)
+        return buffer.subarray(0, 16).toString('latin1').replace(/^﻿|^\xEF\xBB\xBF/, '').trimStart().startsWith('{\\rtf');
     }
 
     if (ext === 'docx') {

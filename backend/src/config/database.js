@@ -61,6 +61,12 @@ async function getPool() {
         throw new Error('Tidak ada konfigurasi database yang valid di file .env');
     })();
 
+    // Jika koneksi gagal, reset cache agar permintaan berikutnya mencoba koneksi ulang
+    // (sebelumnya promise yang gagal tersimpan permanen sehingga server tidak pernah pulih).
+    poolPromise.catch(() => {
+        poolPromise = null;
+    });
+
     return poolPromise;
 }
 

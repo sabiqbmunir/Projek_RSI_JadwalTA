@@ -2,7 +2,7 @@ function InfoBox({ label, value, className = "", accent = false }) {
   return (
     <div className={`info-box ${className}`}>
       <p className="info-label">{label}</p>
-      <p className={accent ? "mt-2 text-base font-bold text-[#0587c8]" : "info-value"}>
+      <p className={accent ? "mt-2 text-base font-bold text-brand-700" : "info-value"}>
         {value || "-"}
       </p>
     </div>
@@ -24,18 +24,18 @@ export default function StaffProfil({ currentUser, isRoleAdminTA }) {
       <h1 className="text-4xl font-extrabold leading-[1.15] tracking-tight text-white sm:text-[40px]">
         Selamat Datang di
         <br />
-        <span className="text-[#fdd03b]">Penjadwalan TA UNS</span>
+        <span className="text-amber-300">Penjadwalan TA UNS</span>
       </h1>
 
       <div className="mt-8 rounded-[32px] bg-white p-6 shadow-sm sm:p-8">
         {/* Identitas Dosen / Admin */}
         <div className="flex items-center gap-5 border-b border-slate-100 pb-8">
-          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#0a87d3] text-3xl font-bold text-white shadow-sm">
+          <div className="flex h-16 w-16 items-center justify-center rounded-2xl brand-gradient text-3xl font-bold text-white shadow-sm">
             {initial}
           </div>
           <div>
             <h2 className="text-2xl font-bold tracking-tight text-slate-900">{nama}</h2>
-            <p className="text-[15px] text-[#8a9bb0]">{email}</p>
+            <p className="text-[15px] text-slate-500">{email}</p>
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
               <span className="inline-block rounded-md bg-sky-100 px-3 py-1 text-xs font-semibold text-sky-700">
                 Peran: {peran}

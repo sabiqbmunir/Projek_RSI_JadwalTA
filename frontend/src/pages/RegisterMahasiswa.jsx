@@ -8,11 +8,8 @@ import { digitsOnly } from "../lib/validators.js";
 
 const PRODI_OPTIONS = [
   "S1 Informatika",
-  "S1 Sistem Informasi",
-  "S1 Teknik Industri",
-  "S1 Teknik Elektro",
-  "D3 Teknik Informatika",
-  "S2 Informatika",
+  "S1 Informatika PSDKU",
+  "S1 Sains Data",
 ];
 
 export default function RegisterMahasiswa() {

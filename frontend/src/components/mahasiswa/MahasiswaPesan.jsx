@@ -128,7 +128,7 @@ export default function MahasiswaPesan({
           <button
             type="button"
             onClick={() => handleOpenCompose()}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#0ea5e9] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600"
+            className="inline-flex items-center gap-2 rounded-xl brand-gradient px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600"
           >
             <Send size={14} />
             <span>Tulis Pesan</span>
@@ -143,7 +143,7 @@ export default function MahasiswaPesan({
           onClick={() => setActiveTab("inbox")}
           className={`inline-flex items-center gap-2 rounded-lg px-5 py-2 text-sm font-semibold transition-colors ${
             activeTab === "inbox"
-              ? "bg-[#1fc2f2] text-slate-900 shadow-xs"
+              ? "brand-gradient text-white shadow-xs"
               : "text-slate-600 hover:text-slate-900"
           }`}
         >
@@ -161,7 +161,7 @@ export default function MahasiswaPesan({
           onClick={() => setActiveTab("sent")}
           className={`inline-flex items-center gap-2 rounded-lg px-5 py-2 text-sm font-semibold transition-colors ${
             activeTab === "sent"
-              ? "bg-[#1fc2f2] text-slate-900 shadow-xs"
+              ? "brand-gradient text-white shadow-xs"
               : "text-slate-600 hover:text-slate-900"
           }`}
         >
@@ -201,7 +201,7 @@ export default function MahasiswaPesan({
                   onClick={() => handleSelectMessage(msg)}
                   className={`card-shadow flex flex-col justify-center rounded-2xl border bg-white p-5 text-left transition-all hover:shadow-md ${
                     isSelected
-                      ? "border-[#0ea5e9] bg-sky-50/20 ring-2 ring-[#0ea5e9]/40"
+                      ? "border-brand-500 bg-sky-50/20 ring-2 ring-brand-500/40"
                       : "border-slate-200/90 hover:border-slate-300"
                   }`}
                 >
@@ -209,7 +209,7 @@ export default function MahasiswaPesan({
                     <div className="flex min-w-0 items-center gap-3">
                       <div
                         className={`relative grid h-10 w-10 shrink-0 place-items-center rounded-xl ${
-                          isSelected ? "bg-[#0ea5e9] text-white" : "bg-sky-100 text-sky-600"
+                          isSelected ? "brand-gradient text-white" : "bg-sky-100 text-sky-600"
                         }`}
                       >
                         <Mail size={18} />
@@ -236,7 +236,7 @@ export default function MahasiswaPesan({
                     </div>
                     <ChevronRight
                       size={18}
-                      className={`shrink-0 ${isSelected ? "text-[#0ea5e9]" : "text-slate-300"}`}
+                      className={`shrink-0 ${isSelected ? "text-brand-600" : "text-slate-300"}`}
                     />
                   </div>
                 </button>
@@ -352,7 +352,7 @@ export default function MahasiswaPesan({
                     onChange={(e) =>
                       setForm((prev) => ({ ...prev, penerima_email: e.target.value }))
                     }
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs text-slate-900 outline-none focus:border-[#0ea5e9]"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs text-slate-900 outline-none focus:border-brand-500"
                   >
                     <option value="">-- Pilih kontak terdaftar atau ketik email di bawah --</option>
                     {messageContacts.map((c) => (
@@ -375,7 +375,7 @@ export default function MahasiswaPesan({
                   onChange={(e) =>
                     setForm((prev) => ({ ...prev, penerima_email: e.target.value }))
                   }
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-900 outline-none focus:border-[#0ea5e9] focus:ring-4 focus:ring-sky-500/10"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-900 outline-none focus:border-brand-500 focus:ring-4 focus:ring-sky-500/10"
                   required
                 />
               </div>
@@ -390,7 +390,7 @@ export default function MahasiswaPesan({
                   placeholder="Contoh: Konsultasi Bimbingan Tugas Akhir"
                   value={form.header}
                   onChange={(e) => setForm((prev) => ({ ...prev, header: e.target.value }))}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-900 outline-none focus:border-[#0ea5e9] focus:ring-4 focus:ring-sky-500/10"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-900 outline-none focus:border-brand-500 focus:ring-4 focus:ring-sky-500/10"
                   required
                 />
               </div>
@@ -405,7 +405,7 @@ export default function MahasiswaPesan({
                   placeholder="Tulis pesan Anda secara jelas..."
                   value={form.isi_pesan}
                   onChange={(e) => setForm((prev) => ({ ...prev, isi_pesan: e.target.value }))}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-900 outline-none focus:border-[#0ea5e9] focus:ring-4 focus:ring-sky-500/10"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-900 outline-none focus:border-brand-500 focus:ring-4 focus:ring-sky-500/10"
                   required
                 />
               </div>
@@ -421,7 +421,7 @@ export default function MahasiswaPesan({
                 <button
                   type="submit"
                   disabled={sending}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#0ea5e9] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600 disabled:bg-slate-300"
+                  className="inline-flex items-center gap-2 rounded-xl brand-gradient px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600 disabled:bg-slate-300"
                 >
                   <Send size={14} />
                   <span>{sending ? "Mengirim..." : "Kirim Pesan & Email"}</span>

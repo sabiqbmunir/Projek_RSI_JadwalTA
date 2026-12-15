@@ -9,8 +9,7 @@ import {
   validateClientDocumentFile,
 } from "../DokumenShared.jsx";
 
-export default function MahasiswaRekognisi({ type = "semhas", onNotify }) {
-  const [activeTab, setActiveTab] = useState(type.includes("sidang") ? "sidang" : "semhas");
+export default function MahasiswaRekognisi({ onNotify }) {
   const inputRef = useRef(null);
   const [file, setFile] = useState(null);
   const [error, setError] = useState("");
@@ -107,10 +106,10 @@ export default function MahasiswaRekognisi({ type = "semhas", onNotify }) {
       <div className="card-shadow flex flex-col justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-8 py-5 shadow-xs sm:flex-row sm:items-center">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Rekognisi Prestasi / Publikasi
+            Rekognisi Prestasi / Publikasi (Sidang TA)
           </h1>
           <p className="mt-1 text-xs text-slate-500">
-            Unggah berkas bukti pengakuan prestasi atau publikasi ilmiah (PDF, DOC, atau DOCX) ke folder server.
+            Unggah berkas bukti pengakuan prestasi atau publikasi ilmiah (PDF, DOC, atau DOCX) untuk ekuivalensi Sidang TA.
           </p>
         </div>
         <button
@@ -120,40 +119,6 @@ export default function MahasiswaRekognisi({ type = "semhas", onNotify }) {
         >
           <RefreshCw size={14} />
           <span>Segarkan</span>
-        </button>
-      </div>
-
-      {/* Tabs */}
-      <div className="inline-flex gap-1.5 rounded-xl bg-slate-200/60 p-1.5 shadow-inner">
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab("semhas");
-            clearFile();
-          }}
-          className={[
-            "rounded-lg px-6 py-2.5 text-sm font-semibold transition-colors",
-            activeTab === "semhas"
-              ? "bg-[#1fc2f2] text-slate-900 shadow-xs"
-              : "text-slate-600 hover:text-slate-900",
-          ].join(" ")}
-        >
-          Rekognisi Semhas
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab("sidang");
-            clearFile();
-          }}
-          className={[
-            "rounded-lg px-6 py-2.5 text-sm font-semibold transition-colors",
-            activeTab === "sidang"
-              ? "bg-[#1fc2f2] text-slate-900 shadow-xs"
-              : "text-slate-600 hover:text-slate-900",
-          ].join(" ")}
-        >
-          Rekognisi Sidang TA
         </button>
       </div>
 
@@ -167,7 +132,7 @@ export default function MahasiswaRekognisi({ type = "semhas", onNotify }) {
             </div>
             <div>
               <h2 className="text-[18px] font-bold text-slate-900">
-                Upload Bukti Rekognisi ({activeTab === "semhas" ? "Semhas" : "Sidang TA"})
+                Upload Bukti Rekognisi (Sidang TA)
               </h2>
               <span className="text-xs text-slate-500">Sertifikat Juara / Surat Penerimaan Paper</span>
             </div>
@@ -201,7 +166,7 @@ export default function MahasiswaRekognisi({ type = "semhas", onNotify }) {
             <button
               type="button"
               onClick={() => inputRef.current?.click()}
-              className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#0ea5e9] px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600 active:scale-[.98]"
+              className="mt-4 inline-flex items-center gap-2 rounded-lg brand-gradient px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600 active:scale-[.98]"
             >
               <FolderOpen size={16} />
               <span>Pilih File</span>
@@ -244,7 +209,7 @@ export default function MahasiswaRekognisi({ type = "semhas", onNotify }) {
             type="button"
             onClick={handleUpload}
             disabled={status === "uploading" || !file}
-            className="btn-primary-shadow mt-auto h-11 w-full rounded-xl bg-[#0587c8] text-[15px] font-semibold text-white transition-all hover:bg-sky-700 disabled:opacity-50 active:scale-[.99]"
+            className="btn-primary-shadow mt-auto h-11 w-full rounded-xl brand-gradient text-[15px] font-semibold text-white transition-all hover:bg-sky-700 disabled:opacity-50 active:scale-[.99]"
           >
             {status === "uploading" ? "Mengunggah bukti rekognisi…" : "Upload Bukti Rekognisi"}
           </button>

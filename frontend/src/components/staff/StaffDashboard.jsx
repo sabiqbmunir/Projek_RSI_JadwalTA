@@ -6,6 +6,7 @@ import MahasiswaTopbar from "../mahasiswa/MahasiswaTopbar.jsx";
 import MahasiswaPesan from "../mahasiswa/MahasiswaPesan.jsx";
 import { KEPAKARAN_OPTIONS } from "../../data/kepakaran.js";
 import AdminConstraintDosenViewIntegrated from "./AdminConstraintDosenViewIntegrated.jsx";
+import { useSesiList } from "../../hooks/useSesiList.js";
 import GoogleSheetSyncPanel from "./GoogleSheetSyncPanel.jsx";
 import KepakaranSkripsiView from "./KepakaranSkripsiView.jsx";
 import {
@@ -20,7 +21,7 @@ import {
 } from "./StaffViews.jsx";
 
 const inputClass =
-  "w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-900 outline-none focus:border-[#0ea5e9] focus:ring-4 focus:ring-sky-500/10";
+  "w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-900 outline-none focus:border-brand-500 focus:ring-4 focus:ring-sky-500/10";
 
 const MAX_HARI_KERJA = 14;
 
@@ -82,9 +83,6 @@ export default function StaffDashboard({
   setShowAddDosenModal,
   newDosenForm,
   setNewDosenForm,
-  nilaiList,
-  onUpdateNilai,
-  onSaveNilai,
   approvedStudents,
   pendingRequests,
   approvingNim,
@@ -120,10 +118,8 @@ export default function StaffDashboard({
     tanggalMulai: "2026-12-07",
     tanggalAkhir: hitungTanggalAkhir("2026-12-07", 5),
     jumlahHari: 5,
-    jumlahSesi: 9,
-    jamMulaiPertama: "08:00",
-    durasiMenit: 60,
   });
+  const { sesiList } = useSesiList();
 
   const handleGenTanggalMulaiChange = (nextMulai) => {
     setGenForm((prev) => ({
@@ -167,9 +163,6 @@ export default function StaffDashboard({
     onGenerateJadwal({
       tanggalMulai: genForm.tanggalMulai,
       jumlahHari: genForm.jumlahHari,
-      jumlahSesi: genForm.jumlahSesi,
-      jamMulaiPertama: genForm.jamMulaiPertama,
-      durasiMenit: genForm.durasiMenit,
       dryRun,
     });
   };
@@ -298,9 +291,9 @@ export default function StaffDashboard({
       case "input_nilai":
         return (
           <AdminNilaiView
-            nilaiList={nilaiList}
-            onUpdateNilai={onUpdateNilai}
-            onSaveNilai={onSaveNilai}
+            onNotify={onNotify}
+            isRoleAdminTA={isRoleAdminTA}
+            currentUser={currentUser}
           />
         );
       case "audit_log":
@@ -397,7 +390,7 @@ export default function StaffDashboard({
   };
 
   return (
-    <div className="flex min-h-screen bg-[#eff3f8] font-sans text-slate-800">
+    <div className="flex min-h-screen app-bg font-sans text-slate-800">
       <StaffSidebar
         isRoleAdminTA={isRoleAdminTA}
         isRoleDosen={isRoleDosen}
@@ -509,7 +502,7 @@ export default function StaffDashboard({
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-[#0ea5e9] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-sky-600"
+                  className="rounded-xl brand-gradient px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-sky-600"
                 >
                   Simpan Dosen
                 </button>
@@ -595,7 +588,7 @@ export default function StaffDashboard({
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-amber-600"
+                  className="rounded-xl bg-orange-700 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-orange-800"
                 >
                   Kirim Pengajuan
                 </button>
@@ -668,7 +661,7 @@ export default function StaffDashboard({
                 <button
                   type="submit"
                   disabled={cancellingBimbingan}
-                  className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-amber-600 disabled:bg-slate-300"
+                  className="rounded-xl bg-orange-700 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-orange-800 disabled:bg-slate-300"
                 >
                   {cancellingBimbingan ? "Memproses..." : "Kirim Pengajuan"}
                 </button>
@@ -742,45 +735,29 @@ export default function StaffDashboard({
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Jam Mulai Sesi 1
+                  Sesi per Hari
                 </label>
-                <input
-                  type="time"
-                  value={genForm.jamMulaiPertama}
-                  onChange={(e) => setGenForm((prev) => ({ ...prev, jamMulaiPertama: e.target.value }))}
-                  className={inputClass}
-                  required
-                />
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                  <span className="font-semibold text-slate-800">{sesiList.length} sesi</span>
+                  {sesiList.length > 0 &&
+                    ` · ${sesiList[0].jam_mulai}–${sesiList[sesiList.length - 1].jam_selesai} WIB`}
+                </div>
               </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Jumlah Sesi per Hari
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={15}
-                  value={genForm.jumlahSesi}
-                  onChange={(e) => setGenForm((prev) => ({ ...prev, jumlahSesi: Number(e.target.value) || 9 }))}
-                  className={inputClass}
-                  title="Jumlah Sesi"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Durasi per Sesi (menit)
-                </label>
-                <input
-                  type="number"
-                  min={15}
-                  max={180}
-                  value={genForm.durasiMenit}
-                  onChange={(e) => setGenForm((prev) => ({ ...prev, durasiMenit: Number(e.target.value) || 60 }))}
-                  className={inputClass}
-                  title="Durasi Menit"
-                />
+              <div className="sm:col-span-2">
+                <p className="mb-1 text-xs font-semibold text-slate-700">
+                  Jam sesi (master sesi, sama dengan pilihan sesi pada Constraint Jadwal Dosen)
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {sesiList.map((s) => (
+                    <span
+                      key={s.id_sesi}
+                      className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600"
+                    >
+                      {s.nama_sesi} · {s.jam_mulai}–{s.jam_selesai}
+                    </span>
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -805,7 +782,7 @@ export default function StaffDashboard({
                 type="button"
                 disabled={generatingJadwal || genDateRangeInvalid}
                 onClick={() => submitGenerateJadwal(false)}
-                className="rounded-xl bg-[#0ea5e9] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-sky-600 disabled:bg-slate-300"
+                className="rounded-xl brand-gradient px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-sky-600 disabled:bg-slate-300"
               >
                 {generatingJadwal ? "Menyimpan..." : "Generate & Simpan ke DB"}
               </button>
@@ -841,7 +818,7 @@ export default function StaffDashboard({
                           <tr key={`${j.nim}-${j.jenis_sidang}`}>
                             <td className="px-3 py-2 whitespace-nowrap">
                               <div className="font-semibold">{j.hari}, {j.tanggal}</div>
-                              <div className="text-slate-500">Sesi {j.sesi} ({j.jam_mulai.slice(0, 5)}-{j.jam_selesai.slice(0, 5)})</div>
+                              <div className="text-slate-500">{j.nama_sesi} ({j.jam_mulai.slice(0, 5)}-{j.jam_selesai.slice(0, 5)})</div>
                             </td>
                             <td className="px-3 py-2">
                               <div className="font-semibold">{j.nama}</div>
@@ -928,7 +905,7 @@ export default function StaffDashboard({
                         alreadyOwned
                           ? "cursor-not-allowed border-emerald-200 bg-emerald-50/60 text-slate-600"
                           : isSelected
-                          ? "cursor-pointer border-[#0ea5e9] bg-sky-50/80 text-slate-900"
+                          ? "cursor-pointer border-brand-500 bg-sky-50/80 text-slate-900"
                           : "cursor-pointer border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
                       }`}
                     >
@@ -938,7 +915,7 @@ export default function StaffDashboard({
                           checked={checked}
                           disabled={alreadyOwned || kepakaranModal.submitting}
                           onChange={() => toggleKepakaranChoice(item)}
-                          className="h-4 w-4 rounded border-slate-300 text-[#0ea5e9] focus:ring-[#0ea5e9]"
+                          className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
                         />
                         <span className="font-semibold">{item}</span>
                       </span>
@@ -986,7 +963,7 @@ export default function StaffDashboard({
                     kepakaranModal.selected.length === 0 ||
                     kepakaranModal.submitting
                   }
-                  className="rounded-xl bg-[#0ea5e9] px-5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600 disabled:cursor-not-allowed disabled:bg-slate-300"
+                  className="rounded-xl brand-gradient px-5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600 disabled:cursor-not-allowed disabled:bg-slate-300"
                 >
                   {kepakaranModal.submitting ? "Menyimpan..." : "OK"}
                 </button>
@@ -998,3 +975,4 @@ export default function StaffDashboard({
     </div>
   );
 }
+

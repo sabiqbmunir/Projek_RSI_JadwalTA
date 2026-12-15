@@ -1,16 +1,12 @@
 const { getPool, getSql } = require('../config/database');
 const { resolvePendaftaranTables } = require('../utils/berkasTables');
-
-const STATUS_SIDANG_OUTCOME = {
-    Sempro: {
-        lulus: 'Lulus Sidang Sempro',
-        tidak_lulus: 'Tidak Lulus Sidang Sempro'
-    },
-    'Sidang TA': {
-        lulus: 'Lulus Sidang Akhir',
-        tidak_lulus: 'Tidak Lulus Sidang Akhir'
-    }
-};
+const {
+    STATUS_SIDANG,
+    PROGRESS_STATUS_BY_JENIS,
+    OUTCOME_BY_JENIS,
+    JENIS_NILAI_BY_JENIS,
+    isFinalStatus
+} = require('../utils/statusSidang');
 
 function parseCsvList(val) {
     if (!val) return [];
@@ -20,15 +16,38 @@ function parseCsvList(val) {
         .filter(Boolean);
 }
 
+/** Menambahkan parameter IN (...) secara aman (parameterized) lalu mengembalikan placeholder-nya. */
+function bindInList(req, prefix, type, values) {
+    return values
+        .map((val, idx) => {
+            const name = `${prefix}_${idx}`;
+            req.input(name, type, val);
+            return `@${name}`;
+        })
+        .join(', ');
+}
+
 class NilaiRepository {
     /**
      * Memastikan seluruh mahasiswa memiliki baris Status_Sidang untuk Sempro & Sidang TA,
      * serta menyinkronkan status non-final terhadap tabel Berkas_Pendaftaran_Sempro dan Berkas_Pendaftaran_SidangTA.
+     *
+     * Status berkas induk bernilai 'approve' hanya jika dokumen "Berkas Pendaftaran" DAN "Turnitin"
+     * sudah di-approve (lihat DokumenRepository._syncBerkasParentStatus), sehingga:
+     *   - berkas approve         -> Sedang Mengikuti Sempro / Sedang Mengikuti Sidang Akhir
+     *   - belum upload / belum lengkap / reject -> Belum Mengikuti Sidang
+     * Status final (Lulus / Tidak Lulus) tidak pernah ditimpa.
      */
     async syncStatusSidangWithBerkas(pool) {
-        await pool.request().query(`
+        const sql = getSql();
+        const req = pool.request();
+        req.input('st_belum', sql.NVarChar(50), STATUS_SIDANG.BELUM);
+        req.input('st_sempro', sql.NVarChar(50), PROGRESS_STATUS_BY_JENIS.Sempro);
+        req.input('st_ta', sql.NVarChar(50), PROGRESS_STATUS_BY_JENIS['Sidang TA']);
+
+        await req.query(`
             INSERT INTO dbo.Status_Sidang (nim, jenis_sidang, [status])
-            SELECT m.nim, js.jenis_sidang, N'Belum Mengikuti Sidang'
+            SELECT m.nim, js.jenis_sidang, @st_belum
             FROM dbo.Mahasiswa m
             CROSS JOIN (VALUES (N'Sempro'), (N'Sidang TA')) AS js(jenis_sidang)
             WHERE NOT EXISTS (
@@ -49,27 +68,24 @@ class NilaiRepository {
                         FROM dbo.Berkas_Pendaftaran_Sempro bps
                         WHERE bps.nim = ss.nim
                           AND LOWER(ISNULL(bps.[status], '')) = 'approve'
-                    ) THEN N'Sedang Mengikuti Sempro'
+                    ) THEN @st_sempro
                     WHEN ss.jenis_sidang = N'Sidang TA' AND EXISTS (
                         SELECT 1
                         FROM dbo.Berkas_Pendaftaran_SidangTA bpt
                         WHERE bpt.nim = ss.nim
                           AND LOWER(ISNULL(bpt.[status], '')) = 'approve'
-                    ) THEN N'Sedang Mengikuti Sidang Akhir'
-                    ELSE N'Belum Mengikuti Sidang'
+                    ) THEN @st_ta
+                    ELSE @st_belum
                 END AS next_status
             ) AS calc
-            WHERE ss.[status] IN (
-                N'Belum Mengikuti Sidang',
-                N'Sedang Mengikuti Sempro',
-                N'Sedang Mengikuti Sidang Akhir'
-            )
+            WHERE ss.[status] IN (@st_belum, @st_sempro, @st_ta)
               AND ss.[status] <> calc.next_status;
         `);
     }
 
     /**
      * Mengambil daftar nilai seluruh mahasiswa per tahap dengan dukungan slicer multi-filter & pagination server-side.
+     * Hanya mahasiswa yang sudah mendaftar sidang (status bukan "Belum Mengikuti Sidang") yang ditampilkan.
      */
     async getRekapNilai({
         jenisSidang = 'Sempro',
@@ -77,7 +93,6 @@ class NilaiRepository {
         prodi = '',
         angkatan = '',
         status = '',
-        statusBerkas = '',
         dosen = '',
         page = 1,
         per_page = 10
@@ -87,10 +102,10 @@ class NilaiRepository {
 
         await this.syncStatusSidangWithBerkas(pool);
 
-        const { jenisSidang: safeJenisSidang, berkasTable } = resolvePendaftaranTables(jenisSidang);
+        const { jenisSidang: safeJenisSidang } = resolvePendaftaranTables(jenisSidang);
         jenisSidang = safeJenisSidang;
 
-        const targetJenisNilai = jenisSidang === 'Sempro' ? 'Sempro' : 'Sidang Akhir';
+        const targetJenisNilai = JENIS_NILAI_BY_JENIS[jenisSidang];
         const maxSlots = jenisSidang === 'Sempro' ? 3 : 4;
 
         const prodiList = parseCsvList(prodi);
@@ -98,49 +113,36 @@ class NilaiRepository {
             .map((v) => Number(v))
             .filter((n) => Number.isInteger(n) && n >= 2000 && n <= 2100);
         const statusList = parseCsvList(status);
-        const berkasList = parseCsvList(statusBerkas).map((v) => v.toLowerCase());
         const dosenNip = String(dosen || '').trim();
+
+        const baseFrom = `
+            FROM dbo.Mahasiswa m
+            JOIN dbo.Status_Sidang ss ON ss.nim = m.nim AND ss.jenis_sidang = @jenis_sidang
+        `;
 
         const bindWhere = (req) => {
             req.input('jenis_sidang', sql.NVarChar(20), jenisSidang);
-            const clauses = [];
-            
-            // FILTER UTAMA: Hanya tampilkan mahasiswa yang berkas sudah approved (sudah mendaftar sidang)
-            clauses.push("LOWER(ISNULL(bp.[status], '')) = 'approve'");
+            req.input('st_belum', sql.NVarChar(50), STATUS_SIDANG.BELUM);
+
+            // FILTER UTAMA: hanya mahasiswa yang sudah mendaftar sidang
+            // (berkas pendaftaran + Turnitin approve, atau sudah diputuskan Lulus/Tidak Lulus)
+            const clauses = ['ss.[status] <> @st_belum'];
 
             if (search) {
                 req.input('q', sql.NVarChar(100), `%${search}%`);
                 clauses.push('(m.nama LIKE @q OR m.nim LIKE @q)');
             }
-
             if (prodiList.length > 0) {
-                const ph = prodiList.map((val, idx) => {
-                    const name = `prodi_${idx}`;
-                    req.input(name, sql.NVarChar(100), val);
-                    return `@${name}`;
-                });
-                clauses.push(`m.prodi IN (${ph.join(', ')})`);
+                clauses.push(`m.prodi IN (${bindInList(req, 'prodi', sql.NVarChar(100), prodiList)})`);
             }
-
             if (angkatanList.length > 0) {
-                const ph = angkatanList.map((val, idx) => {
-                    const name = `angk_${idx}`;
-                    req.input(name, sql.SmallInt, val);
-                    return `@${name}`;
-                });
-                clauses.push(`m.tahun_masuk IN (${ph.join(', ')})`);
+                clauses.push(`m.tahun_masuk IN (${bindInList(req, 'angk', sql.SmallInt, angkatanList)})`);
             }
-
             if (statusList.length > 0) {
-                const ph = statusList.map((val, idx) => {
-                    const name = `st_${idx}`;
-                    req.input(name, sql.NVarChar(50), val);
-                    return `@${name}`;
-                });
-                clauses.push(`COALESCE(ss.[status], N'Belum Mengikuti Sidang') IN (${ph.join(', ')})`);
+                clauses.push(`ss.[status] IN (${bindInList(req, 'st', sql.NVarChar(50), statusList)})`);
             }
-
             if (dosenNip) {
+                // Dosen yang terkait dengan mahasiswa pada tahap ini: pembimbing, penguji (Jadwal+Menguji), atau penilai.
                 req.input('dosen_nip', sql.VarChar(25), dosenNip);
                 req.input('jenis_nilai_filter', sql.NVarChar(20), targetJenisNilai);
                 clauses.push(`(
@@ -161,7 +163,7 @@ class NilaiRepository {
                 )`);
             }
 
-            return clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+            return `WHERE ${clauses.join(' AND ')}`;
         };
 
         const countReq = pool.request();
@@ -169,34 +171,14 @@ class NilaiRepository {
 
         const facetsReq = pool.request();
         facetsReq.input('jenis_sidang', sql.NVarChar(20), jenisSidang);
+        facetsReq.input('st_belum', sql.NVarChar(50), STATUS_SIDANG.BELUM);
 
         const [countRes, facetRowsRes, dosenFacetRes] = await Promise.all([
-            countReq.query(`
-                SELECT COUNT(*) AS total
-                FROM dbo.Mahasiswa m
-                LEFT JOIN dbo.Status_Sidang ss ON ss.nim = m.nim AND ss.jenis_sidang = @jenis_sidang
-                OUTER APPLY (
-                    SELECT TOP 1 bp_in.[status]
-                    FROM ${berkasTable} bp_in
-                    WHERE bp_in.nim = m.nim
-                    ORDER BY bp_in.id_berkas ASC
-                ) bp
-                ${countWhere}
-            `),
+            countReq.query(`SELECT COUNT(*) AS total ${baseFrom} ${countWhere}`),
             facetsReq.query(`
-                SELECT
-                    m.prodi,
-                    m.tahun_masuk,
-                    COALESCE(ss.[status], N'Belum Mengikuti Sidang') AS status_sidang
-                FROM dbo.Mahasiswa m
-                LEFT JOIN dbo.Status_Sidang ss ON ss.nim = m.nim AND ss.jenis_sidang = @jenis_sidang
-                OUTER APPLY (
-                    SELECT TOP 1 bp_in.[status]
-                    FROM ${berkasTable} bp_in
-                    WHERE bp_in.nim = m.nim
-                    ORDER BY bp_in.id_berkas ASC
-                ) bp
-                WHERE LOWER(ISNULL(bp.[status], '')) = 'approve'
+                SELECT m.prodi, m.tahun_masuk, ss.[status] AS status_sidang
+                ${baseFrom}
+                WHERE ss.[status] <> @st_belum
             `),
             pool.request().query(`SELECT nip, nama FROM dbo.Dosen ORDER BY nama ASC`)
         ]);
@@ -206,26 +188,9 @@ class NilaiRepository {
         const safePage = Math.min(page, lastPage);
         const offset = (safePage - 1) * per_page;
 
-        // Hitung facets (opsi unik & jumlah masing-masing) dari seluruh mahasiswa pada tahap ini
-        const prodiSet = new Set();
-        const angkatanSet = new Set();
-        const statusCounts = {};
-
-        for (const r of facetRowsRes.recordset) {
-            if (r.prodi) prodiSet.add(r.prodi);
-            if (r.tahun_masuk) angkatanSet.add(Number(r.tahun_masuk));
-            statusCounts[r.status_sidang] = (statusCounts[r.status_sidang] || 0) + 1;
-        }
-
-        const expectedStatuses =
-            jenisSidang === 'Sempro'
-                ? ['Sedang Mengikuti Sempro', 'Lulus Sidang Sempro', 'Tidak Lulus Sidang Sempro']
-                : ['Sedang Mengikuti Sidang Akhir', 'Lulus Sidang Akhir', 'Tidak Lulus Sidang Akhir'];
-
-        const statusOptions = expectedStatuses.map((s) => ({
-            value: s,
-            count: statusCounts[s] || 0
-        }));
+        const { prodis, angkatans, statusCounts } = this._buildFacets(facetRowsRes.recordset);
+        const outcomes = OUTCOME_BY_JENIS[jenisSidang];
+        const expectedStatuses = [PROGRESS_STATUS_BY_JENIS[jenisSidang], outcomes.lulus, outcomes.tidak_lulus];
 
         const meta = {
             current_page: safePage,
@@ -233,10 +198,10 @@ class NilaiRepository {
             total,
             last_page: lastPage,
             facets: {
-                prodis: Array.from(prodiSet).sort((a, b) => a.localeCompare(b)),
-                angkatans: Array.from(angkatanSet).sort((a, b) => b - a),
-                statuses: statusOptions,
-                berkas_statuses: [], // Tidak diperlukan karena semua mahasiswa sudah approved
+                prodis,
+                angkatans,
+                statuses: expectedStatuses.map((s) => ({ value: s, count: statusCounts[s] || 0 })),
+                berkas_statuses: [],
                 dosen: dosenFacetRes.recordset
             }
         };
@@ -253,17 +218,9 @@ class NilaiRepository {
                 m.prodi,
                 m.tahun_masuk,
                 m.judul,
-                COALESCE(ss.[status], N'Belum Mengikuti Sidang') AS status_sidang,
-                bp.[status] AS status_berkas,
+                ss.[status] AS status_sidang,
                 ss.tanggal_diperbarui
-            FROM dbo.Mahasiswa m
-            LEFT JOIN dbo.Status_Sidang ss ON ss.nim = m.nim AND ss.jenis_sidang = @jenis_sidang
-            OUTER APPLY (
-                SELECT TOP 1 bp_in.[status]
-                FROM ${berkasTable} bp_in
-                WHERE bp_in.nim = m.nim
-                ORDER BY bp_in.id_berkas ASC
-            ) bp
+            ${baseFrom}
             ${dataWhere}
             ORDER BY m.nim ASC
             OFFSET @offset ROWS FETCH NEXT @per_page ROWS ONLY
@@ -274,25 +231,17 @@ class NilaiRepository {
         }
 
         const pageNims = mhsRes.recordset.map((m) => m.nim);
-        const bindNimList = (req) => {
-            const ph = pageNims.map((n, idx) => {
-                const name = `nim_${idx}`;
-                req.input(name, sql.VarChar(15), n);
-                return `@${name}`;
-            });
-            return ph.join(', ');
-        };
 
         const pembReq = pool.request();
-        const pembNimPh = bindNimList(pembReq);
+        const pembNimPh = bindInList(pembReq, 'nim', sql.VarChar(15), pageNims);
 
         const pengujiReq = pool.request();
         pengujiReq.input('jenis_sidang', sql.NVarChar(20), jenisSidang);
-        const pengujiNimPh = bindNimList(pengujiReq);
+        const pengujiNimPh = bindInList(pengujiReq, 'nim', sql.VarChar(15), pageNims);
 
         const detailReq = pool.request();
         detailReq.input('jenis_nilai', sql.NVarChar(20), targetJenisNilai);
-        const detailNimPh = bindNimList(detailReq);
+        const detailNimPh = bindInList(detailReq, 'nim', sql.VarChar(15), pageNims);
 
         const [pembRes, pengujiRes, detailRes] = await Promise.all([
             pembReq.query(`
@@ -303,12 +252,12 @@ class NilaiRepository {
                 ORDER BY p.nim ASC, p.tanggal_pengajuan ASC, p.nip ASC
             `),
             pengujiReq.query(`
-                SELECT j.nim, m.nip, d.nama AS nama_dosen
+                SELECT DISTINCT j.nim, mg.nip, d.nama AS nama_dosen
                 FROM dbo.Jadwal j
-                JOIN dbo.Menguji m ON m.id_jadwal = j.id_jadwal
-                JOIN dbo.Dosen d ON m.nip = d.nip
+                JOIN dbo.Menguji mg ON mg.id_jadwal = j.id_jadwal
+                JOIN dbo.Dosen d ON mg.nip = d.nip
                 WHERE j.jenis_sidang = @jenis_sidang AND j.nim IN (${pengujiNimPh})
-                ORDER BY j.nim ASC, m.nip ASC
+                ORDER BY j.nim ASC, mg.nip ASC
             `),
             detailReq.query(`
                 SELECT n.nim, dn.nip, d.nama AS nama_dosen, dn.nilai
@@ -320,17 +269,16 @@ class NilaiRepository {
             `)
         ]);
 
-        const pembMap = new Map();
-        for (const row of pembRes.recordset) {
-            if (!pembMap.has(row.nim)) pembMap.set(row.nim, []);
-            pembMap.get(row.nim).push(row);
-        }
-
-        const pengujiMap = new Map();
-        for (const row of pengujiRes.recordset) {
-            if (!pengujiMap.has(row.nim)) pengujiMap.set(row.nim, []);
-            pengujiMap.get(row.nim).push(row);
-        }
+        const groupByNim = (rows) => {
+            const map = new Map();
+            for (const row of rows) {
+                if (!map.has(row.nim)) map.set(row.nim, []);
+                map.get(row.nim).push(row);
+            }
+            return map;
+        };
+        const pembMap = groupByNim(pembRes.recordset);
+        const pengujiMap = groupByNim(pengujiRes.recordset);
 
         const nilaiMap = new Map();
         for (const row of detailRes.recordset) {
@@ -370,12 +318,7 @@ class NilaiRepository {
 
             for (const [nip, sc] of studentScores.entries()) {
                 if (!dosenByNip.has(nip)) {
-                    dosenByNip.set(nip, {
-                        nip,
-                        nama_dosen: sc.nama_dosen,
-                        peran: 'Penilai',
-                        nilai: sc.nilai
-                    });
+                    dosenByNip.set(nip, { nip, nama_dosen: sc.nama_dosen, peran: 'Penilai', nilai: sc.nilai });
                 }
             }
 
@@ -403,7 +346,6 @@ class NilaiRepository {
                 judul: mhs.judul,
                 jenis_sidang: jenisSidang,
                 jenis_nilai: targetJenisNilai,
-                status_berkas: mhs.status_berkas || null,
                 status: mhs.status_sidang,
                 tanggal_diperbarui: mhs.tanggal_diperbarui || null,
                 dosen_slots: dosenSlots,
@@ -414,11 +356,32 @@ class NilaiRepository {
         return { data, meta };
     }
 
+    _buildFacets(rows) {
+        const prodiSet = new Set();
+        const angkatanSet = new Set();
+        const statusCounts = {};
+        for (const r of rows) {
+            if (r.prodi) prodiSet.add(r.prodi);
+            if (r.tahun_masuk) angkatanSet.add(Number(r.tahun_masuk));
+            statusCounts[r.status_sidang] = (statusCounts[r.status_sidang] || 0) + 1;
+        }
+        return {
+            prodis: Array.from(prodiSet).sort((a, b) => a.localeCompare(b)),
+            angkatans: Array.from(angkatanSet).sort((a, b) => b - a),
+            statusCounts
+        };
+    }
+
     /**
-     * Memperbarui Status_Sidang mahasiswa saat SuperAdmin menekan tombol Lulus / Tidak Lulus.
+     * Memperbarui Status_Sidang mahasiswa saat SuperAdmin menekan tombol Lulus / Tidak Lulus
+     * di dashboard "Daftar Nilai & Kelulusan".
+     *
+     * Aturan: keputusan hanya boleh diberikan jika mahasiswa sudah mendaftar sidang pada tahap tsb
+     * (status saat ini "Sedang Mengikuti ..." atau sudah final dan ingin dikoreksi).
+     * Mahasiswa berstatus "Belum Mengikuti Sidang" ditolak.
      */
     async updateStatusSidang({ nim, jenisSidang, keputusan }) {
-        const nextStatus = STATUS_SIDANG_OUTCOME[jenisSidang]?.[keputusan];
+        const nextStatus = OUTCOME_BY_JENIS[jenisSidang]?.[keputusan];
         if (!nextStatus) {
             throw new Error('Kombinasi jenis_sidang dan keputusan tidak valid');
         }
@@ -453,32 +416,31 @@ class NilaiRepository {
             `);
 
             const prevStatus = curRes.recordset[0]?.status || null;
-            let savedRow;
-
-            if (curRes.recordset.length === 0) {
-                const insReq = new sql.Request(transaction);
-                insReq.input('nim', sql.VarChar(15), nim);
-                insReq.input('jenis_sidang', sql.NVarChar(20), jenisSidang);
-                insReq.input('status', sql.NVarChar(50), nextStatus);
-                const insRes = await insReq.query(`
-                    INSERT INTO dbo.Status_Sidang (nim, jenis_sidang, [status], tanggal_diperbarui)
-                    OUTPUT INSERTED.nim, INSERTED.jenis_sidang, INSERTED.[status], INSERTED.tanggal_diperbarui
-                    VALUES (@nim, @jenis_sidang, @status, SYSDATETIME())
-                `);
-                savedRow = insRes.recordset[0];
-            } else {
-                const updReq = new sql.Request(transaction);
-                updReq.input('nim', sql.VarChar(15), nim);
-                updReq.input('jenis_sidang', sql.NVarChar(20), jenisSidang);
-                updReq.input('status', sql.NVarChar(50), nextStatus);
-                const updRes = await updReq.query(`
-                    UPDATE dbo.Status_Sidang
-                    SET [status] = @status, tanggal_diperbarui = SYSDATETIME()
-                    OUTPUT INSERTED.nim, INSERTED.jenis_sidang, INSERTED.[status], INSERTED.tanggal_diperbarui
-                    WHERE nim = @nim AND jenis_sidang = @jenis_sidang
-                `);
-                savedRow = updRes.recordset[0];
+            const allowedPrev = [
+                PROGRESS_STATUS_BY_JENIS[jenisSidang],
+                OUTCOME_BY_JENIS[jenisSidang].lulus,
+                OUTCOME_BY_JENIS[jenisSidang].tidak_lulus
+            ];
+            if (!prevStatus || !allowedPrev.includes(prevStatus)) {
+                await transaction.rollback();
+                txStarted = false;
+                return {
+                    outcome: 'NOT_REGISTERED',
+                    nama: mhsRes.recordset[0].nama,
+                    previousStatus: prevStatus || STATUS_SIDANG.BELUM
+                };
             }
+
+            const updReq = new sql.Request(transaction);
+            updReq.input('nim', sql.VarChar(15), nim);
+            updReq.input('jenis_sidang', sql.NVarChar(20), jenisSidang);
+            updReq.input('status', sql.NVarChar(50), nextStatus);
+            const updRes = await updReq.query(`
+                UPDATE dbo.Status_Sidang
+                SET [status] = @status, tanggal_diperbarui = SYSDATETIME()
+                OUTPUT INSERTED.nim, INSERTED.jenis_sidang, INSERTED.[status], INSERTED.tanggal_diperbarui
+                WHERE nim = @nim AND jenis_sidang = @jenis_sidang
+            `);
 
             await transaction.commit();
             txStarted = false;
@@ -487,7 +449,344 @@ class NilaiRepository {
                 outcome: 'SUCCESS',
                 nama: mhsRes.recordset[0].nama,
                 previousStatus: prevStatus,
-                record: savedRow
+                record: updRes.recordset[0]
+            };
+        } catch (err) {
+            if (txStarted) {
+                await transaction.rollback().catch(() => {});
+            }
+            throw err;
+        }
+    }
+
+    /**
+     * Daftar mahasiswa untuk dashboard "Input Nilai" (Dosen & Admin Divisi TA).
+     *
+     * scope = 'diuji' : hanya mahasiswa yang diuji oleh dosen login (Jadwal + Menguji) pada tahap ini.
+     * scope = 'semua' : semua mahasiswa yang sudah mendaftar sidang (khusus SuperAdmin).
+     * Pada kedua scope, mahasiswa berstatus "Belum Mengikuti Sidang" tidak ditampilkan.
+     */
+    async getInputNilaiList({
+        jenisSidang = 'Sempro',
+        nip = null,
+        scope = 'diuji',
+        search = '',
+        status = '',
+        prodi = '',
+        angkatan = '',
+        page = 1,
+        per_page = 10
+    }) {
+        const pool = await getPool();
+        const sql = getSql();
+
+        await this.syncStatusSidangWithBerkas(pool);
+
+        const { jenisSidang: safeJenisSidang } = resolvePendaftaranTables(jenisSidang);
+        jenisSidang = safeJenisSidang;
+        const jenisNilai = JENIS_NILAI_BY_JENIS[jenisSidang];
+        const actorNip = nip ? String(nip).trim() : '';
+        const onlyDiuji = scope !== 'semua' && Boolean(actorNip);
+
+        const statusList = parseCsvList(status);
+        const prodiList = parseCsvList(prodi);
+        const angkatanList = parseCsvList(angkatan)
+            .map((v) => Number(v))
+            .filter((n) => Number.isInteger(n) && n >= 2000 && n <= 2100);
+
+        const baseFrom = `
+            FROM dbo.Mahasiswa m
+            JOIN dbo.Status_Sidang ss ON ss.nim = m.nim AND ss.jenis_sidang = @jenis_sidang
+        `;
+
+        const bindBase = (req) => {
+            req.input('jenis_sidang', sql.NVarChar(20), jenisSidang);
+            req.input('st_belum', sql.NVarChar(50), STATUS_SIDANG.BELUM);
+            req.input('actor_nip', sql.VarChar(25), actorNip);
+            const clauses = ['ss.[status] <> @st_belum'];
+            if (onlyDiuji) {
+                clauses.push(`EXISTS (
+                    SELECT 1 FROM dbo.Jadwal j
+                    JOIN dbo.Menguji mg ON mg.id_jadwal = j.id_jadwal
+                    WHERE j.nim = m.nim AND j.jenis_sidang = @jenis_sidang AND mg.nip = @actor_nip
+                )`);
+            }
+            return clauses;
+        };
+
+        const bindWhere = (req) => {
+            const clauses = bindBase(req);
+            if (search) {
+                req.input('q', sql.NVarChar(100), `%${search}%`);
+                clauses.push('(m.nama LIKE @q OR m.nim LIKE @q)');
+            }
+            if (statusList.length > 0) {
+                clauses.push(`ss.[status] IN (${bindInList(req, 'st', sql.NVarChar(50), statusList)})`);
+            }
+            if (prodiList.length > 0) {
+                clauses.push(`m.prodi IN (${bindInList(req, 'prodi', sql.NVarChar(100), prodiList)})`);
+            }
+            if (angkatanList.length > 0) {
+                clauses.push(`m.tahun_masuk IN (${bindInList(req, 'angk', sql.SmallInt, angkatanList)})`);
+            }
+            return `WHERE ${clauses.join(' AND ')}`;
+        };
+
+        const countReq = pool.request();
+        const countWhere = bindWhere(countReq);
+        const facetReq = pool.request();
+        const facetWhere = `WHERE ${bindBase(facetReq).join(' AND ')}`;
+
+        const [countRes, facetRes] = await Promise.all([
+            countReq.query(`SELECT COUNT(*) AS total ${baseFrom} ${countWhere}`),
+            facetReq.query(`SELECT m.prodi, m.tahun_masuk, ss.[status] AS status_sidang ${baseFrom} ${facetWhere}`)
+        ]);
+
+        const total = Number(countRes.recordset[0]?.total || 0);
+        const lastPage = Math.max(1, Math.ceil(total / per_page));
+        const safePage = Math.min(page, lastPage);
+        const offset = (safePage - 1) * per_page;
+
+        const { prodis, angkatans, statusCounts } = this._buildFacets(facetRes.recordset);
+        const outcomes = OUTCOME_BY_JENIS[jenisSidang];
+        const statuses = [PROGRESS_STATUS_BY_JENIS[jenisSidang], outcomes.lulus, outcomes.tidak_lulus].map((s) => ({
+            value: s,
+            count: statusCounts[s] || 0
+        }));
+
+        const meta = {
+            current_page: safePage,
+            per_page,
+            total,
+            last_page: lastPage,
+            scope: onlyDiuji ? 'diuji' : 'semua',
+            nip: actorNip || null,
+            jenis_nilai: jenisNilai,
+            facets: { prodis, angkatans, statuses }
+        };
+
+        const dataReq = pool.request();
+        const dataWhere = bindWhere(dataReq);
+        dataReq.input('jenis_nilai', sql.NVarChar(20), jenisNilai);
+        dataReq.input('offset', sql.Int, offset);
+        dataReq.input('per_page', sql.Int, per_page);
+
+        const dataRes = await dataReq.query(`
+            SELECT
+                m.nim,
+                m.nama,
+                m.prodi,
+                m.tahun_masuk,
+                m.judul,
+                ss.[status] AS status_sidang,
+                jd.id_jadwal,
+                CONVERT(VARCHAR(10), jd.tanggal, 23) AS tanggal,
+                CONVERT(VARCHAR(5), jd.jam_mulai, 108) AS jam_mulai,
+                CONVERT(VARCHAR(5), jd.jam_selesai, 108) AS jam_selesai,
+                jd.nama_ruangan,
+                CASE WHEN EXISTS (
+                    SELECT 1 FROM dbo.Jadwal j2
+                    JOIN dbo.Menguji mg2 ON mg2.id_jadwal = j2.id_jadwal
+                    WHERE j2.nim = m.nim AND j2.jenis_sidang = @jenis_sidang AND mg2.nip = @actor_nip
+                ) THEN 1 ELSE 0 END AS is_penguji,
+                nilai_saya.nilai AS nilai_saya,
+                rekap.jumlah_nilai,
+                rekap.rata_rata
+            ${baseFrom}
+            OUTER APPLY (
+                SELECT TOP 1 j.id_jadwal, j.tanggal, s.jam_mulai, s.jam_selesai, r.nama_ruangan
+                FROM dbo.Jadwal j
+                JOIN dbo.Sesi s ON s.id_sesi = j.id_sesi
+                LEFT JOIN dbo.Ruangan r ON r.id_ruangan = j.id_ruangan
+                WHERE j.nim = m.nim AND j.jenis_sidang = @jenis_sidang
+                ORDER BY j.tanggal DESC, j.id_jadwal DESC
+            ) jd
+            OUTER APPLY (
+                SELECT TOP 1 dn.nilai
+                FROM dbo.Nilai n
+                JOIN dbo.Detail_Nilai dn ON dn.id_nilai = n.id_nilai
+                WHERE n.nim = m.nim AND dn.jenis_nilai = @jenis_nilai AND dn.nip = @actor_nip
+            ) nilai_saya
+            OUTER APPLY (
+                SELECT COUNT(*) AS jumlah_nilai, CAST(AVG(dn.nilai) AS DECIMAL(5, 2)) AS rata_rata
+                FROM dbo.Nilai n
+                JOIN dbo.Detail_Nilai dn ON dn.id_nilai = n.id_nilai
+                WHERE n.nim = m.nim AND dn.jenis_nilai = @jenis_nilai
+            ) rekap
+            ${dataWhere}
+            ORDER BY m.nama ASC, m.nim ASC
+            OFFSET @offset ROWS FETCH NEXT @per_page ROWS ONLY
+        `);
+
+        const data = dataRes.recordset.map((r) => {
+            const isPenguji = Boolean(r.is_penguji);
+            const final = isFinalStatus(r.status_sidang);
+            return {
+                nim: r.nim,
+                nama: r.nama,
+                prodi: r.prodi,
+                tahun_masuk: r.tahun_masuk,
+                judul: r.judul,
+                jenis_sidang: jenisSidang,
+                jenis_nilai: jenisNilai,
+                status: r.status_sidang,
+                jadwal: r.id_jadwal
+                    ? {
+                        id_jadwal: r.id_jadwal,
+                        tanggal: r.tanggal,
+                        jam_mulai: r.jam_mulai,
+                        jam_selesai: r.jam_selesai,
+                        nama_ruangan: r.nama_ruangan || null
+                    }
+                    : null,
+                is_penguji: isPenguji,
+                nilai_saya: r.nilai_saya === null || r.nilai_saya === undefined ? null : Number(r.nilai_saya),
+                jumlah_nilai: Number(r.jumlah_nilai || 0),
+                rata_rata: r.rata_rata === null || r.rata_rata === undefined ? null : Number(r.rata_rata),
+                can_edit: isPenguji && !final
+            };
+        });
+
+        return { data, meta };
+    }
+
+    /**
+     * Menyimpan (insert/update) nilai seorang dosen penguji untuk satu mahasiswa pada satu tahap sidang.
+     * Validasi:
+     *  - mahasiswa ada dan statusnya "Sedang Mengikuti Sempro" / "Sedang Mengikuti Sidang Akhir"
+     *    (belum mendaftar -> ditolak; sudah Lulus/Tidak Lulus -> nilai dikunci)
+     *  - dosen (NIP) terdaftar sebagai penguji mahasiswa tsb di tabel Jadwal + Menguji
+     */
+    async saveNilai({ nim, jenisSidang, nilai, nip, adminId = null }) {
+        const { jenisSidang: safeJenisSidang } = resolvePendaftaranTables(jenisSidang);
+        jenisSidang = safeJenisSidang;
+        const jenisNilai = JENIS_NILAI_BY_JENIS[jenisSidang];
+
+        const pool = await getPool();
+        const sql = getSql();
+        const transaction = new sql.Transaction(pool);
+
+        let txStarted = false;
+        try {
+            await transaction.begin();
+            txStarted = true;
+
+            const rollbackWith = async (payload) => {
+                await transaction.rollback();
+                txStarted = false;
+                return payload;
+            };
+
+            const ctxReq = new sql.Request(transaction);
+            ctxReq.input('nim', sql.VarChar(15), nim);
+            ctxReq.input('nip', sql.VarChar(25), nip);
+            ctxReq.input('jenis_sidang', sql.NVarChar(20), jenisSidang);
+            const ctxRes = await ctxReq.query(`
+                SELECT
+                    m.nim,
+                    m.nama,
+                    (SELECT TOP 1 ss.[status] FROM dbo.Status_Sidang ss
+                     WHERE ss.nim = m.nim AND ss.jenis_sidang = @jenis_sidang) AS status_sidang,
+                    CASE WHEN EXISTS (
+                        SELECT 1 FROM dbo.Jadwal j
+                        JOIN dbo.Menguji mg ON mg.id_jadwal = j.id_jadwal
+                        WHERE j.nim = m.nim AND j.jenis_sidang = @jenis_sidang AND mg.nip = @nip
+                    ) THEN 1 ELSE 0 END AS is_penguji
+                FROM dbo.Mahasiswa m WITH (UPDLOCK, HOLDLOCK)
+                WHERE m.nim = @nim
+            `);
+
+            const ctx = ctxRes.recordset[0];
+            if (!ctx) return await rollbackWith({ outcome: 'MAHASISWA_NOT_FOUND' });
+
+            const currentStatus = ctx.status_sidang || STATUS_SIDANG.BELUM;
+            if (currentStatus === STATUS_SIDANG.BELUM) {
+                return await rollbackWith({ outcome: 'NOT_REGISTERED', nama: ctx.nama, status: currentStatus });
+            }
+            if (isFinalStatus(currentStatus)) {
+                return await rollbackWith({ outcome: 'LOCKED', nama: ctx.nama, status: currentStatus });
+            }
+            if (!ctx.is_penguji) {
+                return await rollbackWith({ outcome: 'NOT_PENGUJI', nama: ctx.nama });
+            }
+
+            // Ambil/buat header Nilai (1 baris per mahasiswa, kolom id_admin wajib diisi)
+            const nilaiHdrReq = new sql.Request(transaction);
+            nilaiHdrReq.input('nim', sql.VarChar(15), nim);
+            const nilaiHdrRes = await nilaiHdrReq.query(`
+                SELECT id_nilai FROM dbo.Nilai WITH (UPDLOCK, HOLDLOCK) WHERE nim = @nim
+            `);
+
+            let idNilai = nilaiHdrRes.recordset[0]?.id_nilai;
+            if (!idNilai) {
+                const adminReq = new sql.Request(transaction);
+                adminReq.input('admin_id', sql.Int, Number.isInteger(adminId) ? adminId : null);
+                adminReq.input('nip', sql.VarChar(25), nip);
+                const adminRes = await adminReq.query(`
+                    SELECT COALESCE(
+                        (SELECT id_admin FROM dbo.Admin_Dosen_TA WHERE id_admin = @admin_id),
+                        (SELECT TOP 1 id_admin FROM dbo.Menjabat WHERE nip = @nip ORDER BY id_admin),
+                        (SELECT TOP 1 id_admin FROM dbo.Admin_Dosen_TA ORDER BY id_admin)
+                    ) AS id_admin
+                `);
+                const resolvedAdminId = adminRes.recordset[0]?.id_admin;
+                if (!resolvedAdminId) {
+                    return await rollbackWith({ outcome: 'NO_ADMIN' });
+                }
+
+                const insHdrReq = new sql.Request(transaction);
+                insHdrReq.input('nim', sql.VarChar(15), nim);
+                insHdrReq.input('id_admin', sql.Int, resolvedAdminId);
+                const insHdrRes = await insHdrReq.query(`
+                    INSERT INTO dbo.Nilai (nim, id_admin)
+                    OUTPUT INSERTED.id_nilai
+                    VALUES (@nim, @id_admin)
+                `);
+                idNilai = insHdrRes.recordset[0].id_nilai;
+            }
+
+            const prevReq = new sql.Request(transaction);
+            prevReq.input('id_nilai', sql.Int, idNilai);
+            prevReq.input('nip', sql.VarChar(25), nip);
+            prevReq.input('jenis_nilai', sql.NVarChar(20), jenisNilai);
+            const prevRes = await prevReq.query(`
+                SELECT nilai FROM dbo.Detail_Nilai WITH (UPDLOCK, HOLDLOCK)
+                WHERE id_nilai = @id_nilai AND nip = @nip AND jenis_nilai = @jenis_nilai
+            `);
+            const previousNilai = prevRes.recordset[0] ? Number(prevRes.recordset[0].nilai) : null;
+
+            const upsertReq = new sql.Request(transaction);
+            upsertReq.input('id_nilai', sql.Int, idNilai);
+            upsertReq.input('nip', sql.VarChar(25), nip);
+            upsertReq.input('jenis_nilai', sql.NVarChar(20), jenisNilai);
+            upsertReq.input('nilai', sql.Decimal(5, 2), nilai);
+            if (prevRes.recordset.length > 0) {
+                await upsertReq.query(`
+                    UPDATE dbo.Detail_Nilai SET nilai = @nilai
+                    WHERE id_nilai = @id_nilai AND nip = @nip AND jenis_nilai = @jenis_nilai
+                `);
+            } else {
+                await upsertReq.query(`
+                    INSERT INTO dbo.Detail_Nilai (id_nilai, nip, nilai, jenis_nilai)
+                    VALUES (@id_nilai, @nip, @nilai, @jenis_nilai)
+                `);
+            }
+
+            await transaction.commit();
+            txStarted = false;
+
+            return {
+                outcome: 'SUCCESS',
+                nama: ctx.nama,
+                record: {
+                    nim,
+                    nama: ctx.nama,
+                    nip,
+                    jenis_sidang: jenisSidang,
+                    jenis_nilai: jenisNilai,
+                    nilai: Number(nilai),
+                    previous_nilai: previousNilai
+                }
             };
         } catch (err) {
             if (txStarted) {

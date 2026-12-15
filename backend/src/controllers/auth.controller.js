@@ -1,4 +1,5 @@
 const authService = require('../services/auth.service');
+const { resolvePublicAppUrl } = require('../utils/publicUrl');
 const { successResponse, errorResponse, paginatedResponse } = require('../utils/response');
 
 class AuthController {
@@ -49,7 +50,7 @@ class AuthController {
     async register(req, res, next) {
         try {
             const clientIp = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
-            const role = (req.body.role || '').toLowerCase();
+            const role = req.registerRole ?? (req.body.role || '').toLowerCase();
 
             if (role === 'dosen') {
                 const result = await authService.registerDosen(req.body, clientIp);
@@ -106,7 +107,8 @@ class AuthController {
     async forgotPassword(req, res, next) {
         try {
             const clientIp = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
-            const backendBaseUrl = (process.env.BACKEND_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+            // Tautan di email memakai alamat publik frontend (diteruskan proxy Vite ke backend), bukan localhost:3000
+            const backendBaseUrl = resolvePublicAppUrl(req);
             const result = await authService.requestPasswordReset({
                 email: req.body.email,
                 backendBaseUrl,
@@ -125,7 +127,7 @@ class AuthController {
     async confirmPasswordReset(req, res, next) {
         try {
             const clientIp = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
-            const clientUrl = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
+            const clientUrl = resolvePublicAppUrl(req);
             const token = String(req.query.token || '').trim();
 
             const result = await authService.confirmPasswordReset({ token, ip: clientIp });

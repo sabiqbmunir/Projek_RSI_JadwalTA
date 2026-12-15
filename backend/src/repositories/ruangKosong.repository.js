@@ -170,53 +170,26 @@ async function simpanJadwalKosongRuangan(data, { buatRuangBaru = false } = {}) {
         continue;
       }
 
-      // Konversi hari ke format tanggal
-      // Untuk sementara kita gunakan tanggal relatif dari minggu ini
-      const tanggal = getNextDateForDay(item.hari);
+      const hari = normalisasiHari(item.hari);
+      const jamMulai = normalisasiJam(item.jam_mulai);
+      const jamSelesai = normalisasiJam(item.jam_akhir);
+      if (!hari || !jamMulai || !jamSelesai || jamSelesai <= jamMulai) continue;
 
-      // Insert ke Jadwal_Kosong_Ruangan
-      const resJKR = await new sql.Request(tx)
+      // Pola kosong MINGGUAN: satu baris per ruangan + hari + jam mulai
+      await new sql.Request(tx)
         .input('id_ruangan', sql.Int, idRuangan)
-        .input('hari_tanggal', sql.Date, tanggal)
-        .input('keterangan', sql.NVarChar(200), `Sync dari Google Sheets - ${item.hari} Sesi ${item.sesi}`)
+        .input('hari', sql.NVarChar(10), hari)
+        .input('jam_mulai', sql.VarChar(5), jamMulai)
+        .input('jam_selesai', sql.VarChar(5), jamSelesai)
+        .input('keterangan', sql.NVarChar(200), `Sync Google Sheets - ${hari} Sesi ${item.sesi}`)
         .query(`
-          -- Cek apakah sudah ada entry untuk ruangan dan tanggal ini
           IF NOT EXISTS (
             SELECT 1 FROM dbo.Jadwal_Kosong_Ruangan
-            WHERE id_ruangan = @id_ruangan AND hari_tanggal = @hari_tanggal
+            WHERE id_ruangan = @id_ruangan AND hari = @hari AND jam_mulai = CAST(@jam_mulai AS TIME(0))
           )
-          BEGIN
-            INSERT INTO dbo.Jadwal_Kosong_Ruangan (id_ruangan, hari_tanggal, keterangan)
-            OUTPUT inserted.id_jadwal_kosong_ruangan
-            VALUES (@id_ruangan, @hari_tanggal, @keterangan)
-          END
-          ELSE
-          BEGIN
-            SELECT id_jadwal_kosong_ruangan
-            FROM dbo.Jadwal_Kosong_Ruangan
-            WHERE id_ruangan = @id_ruangan AND hari_tanggal = @hari_tanggal
-          END
+            INSERT INTO dbo.Jadwal_Kosong_Ruangan (id_ruangan, hari, jam_mulai, jam_selesai, keterangan)
+            VALUES (@id_ruangan, @hari, CAST(@jam_mulai AS TIME(0)), CAST(@jam_selesai AS TIME(0)), @keterangan)
         `);
-
-      if (resJKR.recordset.length === 0) continue;
-
-      const idJadwalKosongRuangan = resJKR.recordset[0].id_jadwal_kosong_ruangan;
-
-      // Insert sesi
-      await new sql.Request(tx)
-        .input('id_jkr', sql.Int, idJadwalKosongRuangan)
-        .input('sesi_jam', sql.NVarChar(30), `Sesi ${item.sesi} (${item.jam_mulai}-${item.jam_akhir})`)
-        .query(`
-          IF NOT EXISTS (
-            SELECT 1 FROM dbo.Jadwal_Kosong_Ruangan_Sesi
-            WHERE id_jadwal_kosong_ruangan = @id_jkr AND sesi_jam = @sesi_jam
-          )
-          BEGIN
-            INSERT INTO dbo.Jadwal_Kosong_Ruangan_Sesi (id_jadwal_kosong_ruangan, sesi_jam)
-            VALUES (@id_jkr, @sesi_jam)
-          END
-        `);
-
       dimasukkan++;
     }
 
@@ -228,44 +201,26 @@ async function simpanJadwalKosongRuangan(data, { buatRuangBaru = false } = {}) {
       ruangBaru,
     };
   } catch (err) {
-    await tx.rollback();
+    await tx.rollback().catch(() => {}); // jangan sampai menutupi error asli
     throw err;
   }
 }
 
-/**
- * Helper: Dapatkan tanggal untuk hari tertentu di minggu ini atau minggu depan
- * @param {string} namaHari - "Senin", "Selasa", etc.
- * @returns {Date}
- */
-function getNextDateForDay(namaHari) {
-  const hariMap = {
-    'senin': 1,
-    'selasa': 2,
-    'rabu': 3,
-    'kamis': 4,
-    'jumat': 5,
-    'sabtu': 6,
-    'minggu': 0,
-  };
+const NAMA_HARI = {
+  senin: 'Senin', selasa: 'Selasa', rabu: 'Rabu', kamis: 'Kamis',
+  jumat: 'Jumat', sabtu: 'Sabtu', minggu: 'Minggu',
+};
 
-  const targetDay = hariMap[namaHari.toLowerCase()];
-  if (targetDay === undefined) {
-    throw new Error(`Nama hari tidak valid: ${namaHari}`);
-  }
+/** "Jum'at" / " kamis " -> "Jumat" / "Kamis"; null bila tidak dikenali. */
+function normalisasiHari(namaHari) {
+  return NAMA_HARI[String(namaHari || '').toLowerCase().replace(/[^a-z]/g, '')] || null;
+}
 
-  const today = new Date();
-  const currentDay = today.getDay();
-  
-  // Hitung selisih hari
-  let daysToAdd = targetDay - currentDay;
-  if (daysToAdd <= 0) {
-    daysToAdd += 7; // Minggu depan
-  }
-
-  const result = new Date(today);
-  result.setDate(today.getDate() + daysToAdd);
-  return result;
+/** "7.30" / "07:30" -> "07:30"; null bila tidak valid. */
+function normalisasiJam(jam) {
+  const m = /^(\d{1,2})[:.](\d{2})/.exec(String(jam || '').trim());
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
+  return `${m[1].padStart(2, '0')}:${m[2]}`;
 }
 
 module.exports = {
@@ -274,4 +229,6 @@ module.exports = {
   getRuanganBelumAda,
   hapusSemuaJadwalKosongRuangan,
   simpanJadwalKosongRuangan,
+  normalisasiHari,
+  normalisasiJam,
 };

@@ -59,7 +59,7 @@ export function AdminJadwalView({
               <button
                 type="button"
                 onClick={onOpenGenerateModal}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#0ea5e9] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600"
+                className="inline-flex items-center gap-2 rounded-xl brand-gradient px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600"
               >
                 <span>Generate Jadwal Otomatis</span>
               </button>
@@ -92,9 +92,7 @@ export function AdminJadwalView({
               ) : rows.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-6 py-8 text-center text-slate-400">
-                    {activeMenu === "jadwal_semhas"
-                      ? "Database Penjadwalan Tugas Akhir hanya memakai jenis sidang Sempro dan Sidang TA."
-                      : `Belum ada jadwal ${title} di database.`}
+                    {`Belum ada jadwal ${title} di database.`}
                   </td>
                 </tr>
               ) : (
@@ -131,7 +129,7 @@ export function AdminDosenView({ dosenList, onOpenAddModal, onOpenKepakaranModal
           <button
             type="button"
             onClick={onOpenAddModal}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#0ea5e9] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600"
+            className="inline-flex items-center gap-2 rounded-xl brand-gradient px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600"
           >
             <Plus size={16} />
             <span>Tambah Dosen</span>
@@ -188,7 +186,7 @@ export function AdminDosenView({ dosenList, onOpenAddModal, onOpenKepakaranModal
                               onClick={() => onOpenKepakaranModal(d)}
                               title={`Tambah bidang kepakaran untuk ${d.nama}`}
                               aria-label={`Tambah bidang kepakaran untuk ${d.nama}`}
-                              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-sky-200 bg-sky-50 text-sky-600 transition-colors hover:border-[#0ea5e9] hover:bg-[#0ea5e9] hover:text-white"
+                              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-sky-200 bg-sky-50 text-sky-600 transition-colors hover:border-brand-500 hover:bg-brand-600 hover:text-white"
                             >
                               <Plus size={13} strokeWidth={2.5} />
                             </button>
@@ -211,68 +209,484 @@ export function AdminDosenView({ dosenList, onOpenAddModal, onOpenKepakaranModal
     </div>
   );
 }
-export function AdminNilaiView({ nilaiList, onUpdateNilai, onSaveNilai }) {
-  const fields = [
-    { key: "sempro", label: "Nilai Sempro" },
-    { key: "semhas", label: "Nilai Semhas" },
-    { key: "sidang_akhir", label: "Nilai Sidang Akhir" },
-  ];
+const INITIAL_INPUT_NILAI_FILTERS = {
+  jenisSidang: "Sempro",
+  scope: "diuji",
+  q: "",
+  status: [],
+  prodi: [],
+  angkatan: [],
+  page: 1,
+  per_page: 10,
+};
+
+function statusBadgeClass(statusText) {
+  const val = String(statusText || "");
+  if (val.startsWith("Lulus ")) return "border-emerald-200 bg-emerald-100 text-emerald-800";
+  if (val.startsWith("Tidak Lulus ")) return "border-rose-200 bg-rose-100 text-rose-800";
+  if (val.startsWith("Sedang Mengikuti ")) return "border-sky-200 bg-sky-100 text-sky-800";
+  return "border-slate-200 bg-slate-100 text-slate-600";
+}
+
+function ChipGroup({ label, options, selected, onToggle, onClear, activeClass = "brand-gradient text-white shadow-xs" }) {
+  return (
+    <div>
+      <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">{label}</p>
+      <div className="flex flex-wrap gap-1.5">
+        <button
+          type="button"
+          onClick={onClear}
+          className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+            selected.length === 0
+              ? "bg-slate-900 text-white shadow-xs"
+              : "border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          Semua
+        </button>
+        {options.map((opt) => {
+          const value = String(opt.value);
+          const active = selected.includes(value);
+          return (
+            <button
+              key={value}
+              type="button"
+              onClick={() => onToggle(value)}
+              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                active ? activeClass : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+              }`}
+            >
+              {opt.label ?? value}
+              {opt.count !== undefined ? ` (${opt.count})` : ""}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Dashboard Input Nilai (Dosen & Admin Divisi TA).
+ * Menampilkan mahasiswa yang diuji oleh dosen login berdasarkan tabel Jadwal + Menguji,
+ * dilengkapi pencarian NIM/nama dan slicer status/prodi/angkatan. Nilai disimpan ke Detail_Nilai.
+ */
+export function AdminNilaiView({ onNotify, isRoleAdminTA = false, currentUser = null }) {
+  const hasNip = Boolean(currentUser?.nip);
+  const [filters, setFilters] = useState(() => ({
+    ...INITIAL_INPUT_NILAI_FILTERS,
+    scope: isRoleAdminTA && !hasNip ? "semua" : "diuji",
+  }));
+  const [rows, setRows] = useState([]);
+  const [meta, setMeta] = useState({
+    current_page: 1,
+    per_page: 10,
+    total: 0,
+    last_page: 1,
+    facets: { prodis: [], angkatans: [], statuses: [] },
+  });
+  const [loading, setLoading] = useState(false);
+  const [drafts, setDrafts] = useState({});
+  const [savingNim, setSavingNim] = useState(null);
+
+  const loadList = useCallback(
+    async (active) => {
+      setLoading(true);
+      try {
+        const res = await authApi.getInputNilaiList({
+          jenis_sidang: active.jenisSidang,
+          scope: isRoleAdminTA ? active.scope : "",
+          q: active.q.trim(),
+          status: active.status.join(","),
+          prodi: active.prodi.join(","),
+          angkatan: active.angkatan.join(","),
+          page: active.page,
+          per_page: active.per_page,
+        });
+        setRows(Array.isArray(res?.data) ? res.data : []);
+        if (res?.meta) setMeta(res.meta);
+        setDrafts({});
+      } catch (err) {
+        setRows([]);
+        if (onNotify) onNotify(err?.message || "Gagal memuat daftar mahasiswa untuk input nilai.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [onNotify, isRoleAdminTA]
+  );
+
+  useEffect(() => {
+    const timer = setTimeout(() => loadList(filters), filters.q ? 300 : 0);
+    return () => clearTimeout(timer);
+  }, [filters, loadList]);
+
+  const updateFilter = (patch) => {
+    setFilters((prev) => ({ ...prev, ...patch, page: patch.page !== undefined ? patch.page : 1 }));
+  };
+
+  const resetSlicers = () => {
+    setFilters((prev) => ({
+      ...INITIAL_INPUT_NILAI_FILTERS,
+      jenisSidang: prev.jenisSidang,
+      scope: prev.scope,
+      per_page: prev.per_page,
+    }));
+  };
+
+  const handleSave = async (row) => {
+    if (savingNim) return;
+    const raw = drafts[row.nim] ?? (row.nilai_saya ?? "");
+    const value = Number(String(raw).replace(",", "."));
+    if (String(raw).trim() === "" || !Number.isFinite(value) || value < 0 || value > 100) {
+      if (onNotify) onNotify("Nilai harus berupa angka 0 - 100.");
+      return;
+    }
+    setSavingNim(row.nim);
+    try {
+      const res = await authApi.saveNilai(row.nim, { jenis_sidang: filters.jenisSidang, nilai: value });
+      if (onNotify) onNotify(res?.message || `Nilai ${row.nama} berhasil disimpan.`);
+      await loadList(filters);
+    } catch (err) {
+      if (onNotify) onNotify(err?.message || "Gagal menyimpan nilai.");
+    } finally {
+      setSavingNim(null);
+    }
+  };
+
+  const jenisSidang = filters.jenisSidang;
+  const tahapLabel = { Sempro: "Sempro", Semhas: "Semhas", "Sidang TA": "Sidang Akhir" }[jenisSidang] || jenisSidang;
+  const currentPage = meta?.current_page || 1;
+  const lastPage = meta?.last_page || 1;
+  const total = meta?.total ?? rows.length;
+  const visiblePages = getVisiblePages(currentPage, lastPage);
+  const hasActiveFilter =
+    Boolean(filters.q) || filters.status.length > 0 || filters.prodi.length > 0 || filters.angkatan.length > 0;
+  const pageBtn =
+    "flex h-8 min-w-8 items-center justify-center rounded-lg border border-slate-200 px-2.5 text-xs font-semibold transition";
+  const scopeIsDiuji = (meta?.scope || filters.scope) === "diuji";
 
   return (
     <div className="space-y-6">
       <SectionHeader
         title="Input Nilai Tugas Akhir"
-        subtitle="Kelola dan perbarui nilai Sempro, Semhas, serta Sidang Akhir mahasiswa."
+        subtitle={
+          scopeIsDiuji
+            ? "Daftar mahasiswa yang Anda uji berdasarkan tabel jadwal sidang. Isi nilai 0-100 lalu tekan Simpan."
+            : "Daftar seluruh mahasiswa yang sudah mendaftar sidang. Nilai hanya dapat diisi untuk mahasiswa yang Anda uji."
+        }
+        right={
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center rounded-full border border-sky-200 bg-sky-50 px-3.5 py-1.5 text-xs font-bold text-sky-800">
+              Total: {total} Mahasiswa
+            </span>
+            <button
+              type="button"
+              onClick={() => loadList(filters)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50"
+            >
+              <RefreshCw size={14} />
+              <span>Segarkan</span>
+            </button>
+          </div>
+        }
       />
+
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="inline-flex gap-1.5 rounded-xl bg-slate-200/60 p-1.5 shadow-inner">
+          {[
+            { value: "Sempro", label: "Nilai Sempro" },
+            { value: "Semhas", label: "Nilai Semhas" },
+            { value: "Sidang TA", label: "Nilai Sidang Akhir" },
+          ].map((tab) => (
+            <button
+              key={tab.value}
+              type="button"
+              onClick={() => updateFilter({ jenisSidang: tab.value, status: [] })}
+              className={`rounded-lg px-5 py-2 text-xs font-semibold transition-colors ${
+                jenisSidang === tab.value ? "brand-gradient text-white shadow-xs" : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {isRoleAdminTA && hasNip && (
+          <div className="inline-flex gap-1.5 rounded-xl bg-slate-200/60 p-1.5 shadow-inner">
+            {[
+              { value: "diuji", label: "Mahasiswa yang Saya Uji" },
+              { value: "semua", label: "Semua Mahasiswa Terdaftar" },
+            ].map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => updateFilter({ scope: opt.value })}
+                className={`rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
+                  filters.scope === opt.value ? "bg-white text-slate-900 shadow-xs" : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {!hasNip && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
+          Akun Anda belum terhubung dengan NIP dosen (tabel Menjabat), sehingga daftar ditampilkan dalam mode baca saja.
+        </div>
+      )}
+
+      <section className="card-shadow space-y-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div className="flex items-center gap-2">
+            <Filter size={16} className="text-brand-600" />
+            <h2 className="text-sm font-bold text-slate-900">Cari & Slicer Mahasiswa</h2>
+          </div>
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={resetSlicers}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100"
+            >
+              <RotateCcw size={13} />
+              <span>Reset Slicer</span>
+            </button>
+          )}
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-4">
+          <div className="md:col-span-3">
+            <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Cari Mahasiswa (Nama / NIM)
+            </label>
+            <div className="relative">
+              <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={filters.q}
+                onChange={(e) => updateFilter({ q: e.target.value })}
+                placeholder="Ketik nama atau NIM mahasiswa..."
+                className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-8 text-xs text-slate-900 outline-none focus:border-brand-500 focus:ring-4 focus:ring-sky-500/10"
+              />
+              {filters.q && (
+                <button
+                  type="button"
+                  onClick={() => updateFilter({ q: "" })}
+                  aria-label="Hapus pencarian"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-slate-600"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Baris per Halaman
+            </label>
+            <select
+              value={filters.per_page}
+              onChange={(e) => updateFilter({ per_page: Number(e.target.value) })}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-brand-500"
+            >
+              {[10, 25, 50, 100].map((n) => (
+                <option key={n} value={n}>
+                  {n} baris
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <ChipGroup
+          label="Slicer Status Sidang"
+          options={(meta?.facets?.statuses || []).map((s) => ({ value: s.value, count: s.count }))}
+          selected={filters.status}
+          onToggle={(v) => updateFilter({ status: toggleArrayValue(filters.status, v) })}
+          onClear={() => updateFilter({ status: [] })}
+        />
+
+        <div className="grid gap-4 border-t border-slate-100 pt-3 md:grid-cols-2">
+          <ChipGroup
+            label="Slicer Program Studi"
+            options={(meta?.facets?.prodis || []).map((p) => ({ value: p }))}
+            selected={filters.prodi}
+            onToggle={(v) => updateFilter({ prodi: toggleArrayValue(filters.prodi, v) })}
+            onClear={() => updateFilter({ prodi: [] })}
+            activeClass="bg-brand-900 text-white shadow-xs"
+          />
+          <ChipGroup
+            label="Slicer Angkatan"
+            options={(meta?.facets?.angkatans || []).map((a) => ({ value: String(a) }))}
+            selected={filters.angkatan}
+            onToggle={(v) => updateFilter({ angkatan: toggleArrayValue(filters.angkatan, v) })}
+            onClear={() => updateFilter({ angkatan: [] })}
+          />
+        </div>
+      </section>
 
       <div className="card-shadow overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-bold uppercase tracking-wider text-slate-600">
+          <table className="w-full min-w-[900px] text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50/80 font-bold uppercase tracking-wider text-slate-600">
               <tr>
-                <th className="px-6 py-4">Nama Mahasiswa</th>
-                {fields.map((f) => (
-                  <th key={f.key} className="px-4 py-4 text-center">
-                    {f.label}
-                  </th>
-                ))}
+                <th className="px-6 py-4">Mahasiswa</th>
+                <th className="px-4 py-4">Jadwal {tahapLabel}</th>
+                <th className="px-4 py-4 text-center">Status</th>
+                <th className="px-4 py-4 text-center">Rata-rata</th>
+                <th className="px-4 py-4 text-center">Nilai Anda</th>
                 <th className="px-6 py-4 text-center">Aksi</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-xs">
-              {nilaiList.map((item, index) => (
-                <tr key={item.nim} className="transition-colors hover:bg-slate-50/60">
-                  <td className="px-6 py-4">
-                    <span className="block font-bold text-slate-900">{item.nama}</span>
-                    <span className="font-mono text-[11px] text-slate-500">{item.nim}</span>
-                  </td>
-                  {fields.map((f) => (
-                    <td key={f.key} className="px-4 py-4 text-center">
-                      <input
-                        type="number"
-                        step="0.1"
-                        min="0"
-                        max="100"
-                        placeholder="0-100"
-                        value={item[f.key]}
-                        onChange={(e) => onUpdateNilai(index, f.key, e.target.value)}
-                        className="w-20 rounded-lg border border-slate-300 px-2 py-1.5 text-center text-xs font-semibold outline-none focus:border-[#0ea5e9]"
-                      />
-                    </td>
-                  ))}
-                  <td className="px-6 py-4 text-center">
-                    <button
-                      type="button"
-                      onClick={() => onSaveNilai(item.nim)}
-                      className="rounded-lg bg-[#0ea5e9] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-sky-600"
-                    >
-                      Submit
-                    </button>
+            <tbody className="divide-y divide-slate-100 text-slate-700">
+              {loading ? (
+                <tr>
+                  <td colSpan={6} className="px-6 py-8 text-center text-slate-400">
+                    Memuat daftar mahasiswa...
                   </td>
                 </tr>
-              ))}
+              ) : rows.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-6 py-8 text-center text-slate-400">
+                    {hasActiveFilter
+                      ? "Tidak ada mahasiswa yang cocok dengan pencarian / slicer."
+                      : scopeIsDiuji
+                      ? `Belum ada mahasiswa ${tahapLabel} yang Anda uji pada tabel jadwal.`
+                      : `Belum ada mahasiswa yang terdaftar ${tahapLabel}.`}
+                  </td>
+                </tr>
+              ) : (
+                rows.map((row) => {
+                  const isSaving = savingNim === row.nim;
+                  const draftVal = drafts[row.nim];
+                  const inputVal = draftVal !== undefined ? draftVal : row.nilai_saya ?? "";
+                  const dirty = draftVal !== undefined && String(draftVal) !== String(row.nilai_saya ?? "");
+                  const lockReason = !hasNip
+                    ? "Akun tidak terhubung ke NIP dosen"
+                    : !row.is_penguji
+                    ? "Anda bukan penguji mahasiswa ini"
+                    : !row.can_edit
+                    ? "Status sudah diputuskan, nilai dikunci"
+                    : "";
+
+                  return (
+                    <tr key={`${row.nim}-${jenisSidang}`} className="transition-colors hover:bg-slate-50/60">
+                      <td className="px-6 py-4">
+                        <span className="block font-bold text-slate-900">{row.nama}</span>
+                        <span className="font-mono text-[11px] text-slate-500">{row.nim}</span>
+                        <span className="mt-0.5 block text-[11px] text-slate-400">
+                          {row.prodi || "-"} · {row.tahun_masuk || "-"}
+                        </span>
+                      </td>
+                      <td className="px-4 py-4 whitespace-nowrap">
+                        {row.jadwal ? (
+                          <div className="space-y-0.5">
+                            <span className="block font-semibold text-slate-800">{row.jadwal.tanggal}</span>
+                            <span className="block text-[11px] text-slate-500">
+                              {row.jadwal.jam_mulai} - {row.jadwal.jam_selesai} WIB
+                              {row.jadwal.nama_ruangan ? ` · ${row.jadwal.nama_ruangan}` : ""}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">Belum dijadwalkan</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-4 text-center whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center rounded-full border px-3 py-0.5 text-[11px] font-semibold ${statusBadgeClass(
+                            row.status
+                          )}`}
+                        >
+                          {row.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-4 text-center whitespace-nowrap">
+                        {row.rata_rata !== null && row.rata_rata !== undefined ? (
+                          <span className="font-bold text-slate-800">{Number(row.rata_rata).toFixed(2)}</span>
+                        ) : (
+                          <span className="text-slate-400">-</span>
+                        )}
+                        <span className="block text-[10px] text-slate-400">{row.jumlah_nilai} dosen menilai</span>
+                      </td>
+                      <td className="px-4 py-4 text-center">
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          max="100"
+                          placeholder="0-100"
+                          value={inputVal}
+                          disabled={Boolean(lockReason) || isSaving}
+                          title={lockReason || undefined}
+                          onChange={(e) => setDrafts((prev) => ({ ...prev, [row.nim]: e.target.value }))}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && !lockReason) handleSave(row);
+                          }}
+                          className="w-24 rounded-lg border border-slate-300 px-2 py-1.5 text-center text-xs font-semibold outline-none focus:border-brand-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
+                        />
+                      </td>
+                      <td className="px-6 py-4 text-center">
+                        {lockReason ? (
+                          <span className="text-[11px] text-slate-400">{lockReason}</span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isSaving || (!dirty && row.nilai_saya !== null)}
+                            onClick={() => handleSave(row)}
+                            className="inline-flex items-center gap-1 rounded-lg brand-gradient px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-sky-600 disabled:opacity-50"
+                          >
+                            <Check size={12} />
+                            <span>{isSaving ? "Menyimpan..." : row.nilai_saya !== null ? "Perbarui" : "Simpan"}</span>
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-4">
+          <span className="text-xs text-slate-500">
+            Menampilkan {rows.length} dari {total} mahasiswa · Halaman {currentPage} dari {lastPage}
+          </span>
+          <nav aria-label="Halaman Input Nilai" className="flex gap-1.5">
+            <button
+              type="button"
+              disabled={currentPage <= 1}
+              onClick={() => updateFilter({ page: currentPage - 1 })}
+              className={`${pageBtn} bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40`}
+              aria-label="Halaman sebelumnya"
+            >
+              <ChevronLeft size={14} />
+            </button>
+            {visiblePages.map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => updateFilter({ page: p })}
+                className={`${pageBtn} ${
+                  p === currentPage ? "border-brand-500 brand-gradient text-white" : "bg-white text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                {p}
+              </button>
+            ))}
+            <button
+              type="button"
+              disabled={currentPage >= lastPage}
+              onClick={() => updateFilter({ page: currentPage + 1 })}
+              className={`${pageBtn} bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40`}
+              aria-label="Halaman berikutnya"
+            >
+              <ChevronRight size={14} />
+            </button>
+          </nav>
         </div>
       </div>
     </div>
@@ -344,7 +758,7 @@ export function AdminAuditLogView({
       <section className="card-shadow space-y-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
-            <Filter size={16} className="text-[#0ea5e9]" />
+            <Filter size={16} className="text-brand-600" />
             <h2 className="text-sm font-bold text-slate-900">Slicer Audit Log</h2>
             <span className="text-xs text-slate-400">
               (Klik satu atau beberapa chip untuk memfilter tabel)
@@ -379,7 +793,7 @@ export function AdminAuditLogView({
                 value={auditFilters.email}
                 onChange={(e) => onUpdateFilters({ email: e.target.value, page: 1 })}
                 placeholder="Cari email pengguna (contoh: dwi@gmail.com)..."
-                className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-8 text-xs text-slate-900 outline-none focus:border-[#0ea5e9] focus:ring-4 focus:ring-sky-500/10"
+                className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-8 text-xs text-slate-900 outline-none focus:border-brand-500 focus:ring-4 focus:ring-sky-500/10"
               />
               {auditFilters.email && (
                 <button
@@ -402,7 +816,7 @@ export function AdminAuditLogView({
               type="date"
               value={auditFilters.start_date}
               onChange={(e) => onUpdateFilters({ start_date: e.target.value, page: 1 })}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#0ea5e9]"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-brand-500"
             />
           </div>
 
@@ -415,7 +829,7 @@ export function AdminAuditLogView({
                 type="date"
                 value={auditFilters.end_date}
                 onChange={(e) => onUpdateFilters({ end_date: e.target.value, page: 1 })}
-                className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 outline-none focus:border-[#0ea5e9]"
+                className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 outline-none focus:border-brand-500"
               />
             </div>
 
@@ -428,7 +842,7 @@ export function AdminAuditLogView({
                 onChange={(e) =>
                   onUpdateFilters({ per_page: Number(e.target.value), page: 1 })
                 }
-                className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-[#0ea5e9]"
+                className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-brand-500"
               >
                 <option value={10}>10</option>
                 <option value={25}>25</option>
@@ -463,7 +877,7 @@ export function AdminAuditLogView({
                 ? "bg-emerald-600 text-white shadow-xs"
                 : isFailed
                 ? "bg-rose-600 text-white shadow-xs"
-                : "bg-[#0ea5e9] text-white shadow-xs";
+                : "brand-gradient text-white shadow-xs";
 
               return (
                 <button
@@ -519,7 +933,7 @@ export function AdminAuditLogView({
                   }
                   className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                     active
-                      ? "bg-[#1e3a8a] text-white shadow-xs"
+                      ? "bg-brand-900 text-white shadow-xs"
                       : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                   }`}
                 >
@@ -612,7 +1026,7 @@ export function AdminAuditLogView({
                 onClick={() => onUpdateFilters({ page: n })}
                 className={`${pageBtn} ${
                   n === currentPage
-                    ? "border-[#0ea5e9] bg-[#0ea5e9] text-white shadow-xs"
+                    ? "border-brand-500 brand-gradient text-white shadow-xs"
                     : "text-slate-600 hover:bg-slate-50"
                 }`}
               >
@@ -704,7 +1118,7 @@ export function DosenJadwalView({ jadwalList = [], jadwalLoading = false, onRefr
                       <button
                         type="button"
                         onClick={() => onOpenReschedule && onOpenReschedule(row)}
-                        className="rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-amber-600"
+                        className="rounded-lg bg-orange-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-orange-800"
                       >
                         Reschedule
                       </button>
@@ -795,7 +1209,7 @@ export function DosenBimbinganView({
                       <button
                         type="button"
                         onClick={() => onOpenPembatalan && onOpenPembatalan(s)}
-                        className="rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-amber-600"
+                        className="rounded-lg bg-orange-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-orange-800"
                       >
                         Pembatalan
                       </button>
@@ -872,9 +1286,71 @@ export function DosenBimbinganView({
   );
 }
 
+const DOC_STATUS_OPTIONS = [
+  { id: "all", label: "Semua" },
+  { id: "pending", label: "Menunggu Review" },
+  { id: "approve", label: "Approved" },
+  { id: "reject", label: "Ditolak" },
+];
+const DOC_PAGE_SIZES = [5, 10, 20, 50];
+
+function docStatusKey(doc) {
+  const v = String(doc?.status || "").trim().toLowerCase();
+  if (v === "approve" || v === "approved") return "approve";
+  if (v === "reject" || v === "rejected") return "reject";
+  return "pending";
+}
+
+/** Paginasi ringan untuk tabel dokumen (sisi klien). */
+function usePagedList(list, pageSize, resetKey) {
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [resetKey, pageSize]);
+  const lastPage = Math.max(1, Math.ceil(list.length / pageSize));
+  const current = Math.min(page, lastPage);
+  const start = (current - 1) * pageSize;
+  return { page: current, lastPage, setPage, total: list.length, start, items: list.slice(start, start + pageSize) };
+}
+
+function DocPager({ pager }) {
+  if (pager.total === 0) return null;
+  const from = pager.start + 1;
+  const to = Math.min(pager.start + pager.items.length, pager.total);
+  const btn = "inline-flex h-8 min-w-8 items-center justify-center rounded-lg border px-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40";
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/60 px-5 py-3">
+      <p className="text-xs text-slate-500">
+        Menampilkan <span className="font-semibold text-slate-700">{from}–{to}</span> dari{" "}
+        <span className="font-semibold text-slate-700">{pager.total}</span> berkas
+      </p>
+      {pager.lastPage > 1 && (
+        <div className="flex items-center gap-1">
+          <button type="button" aria-label="Halaman sebelumnya" disabled={pager.page <= 1}
+            onClick={() => pager.setPage(pager.page - 1)} className={`${btn} border-slate-200 bg-white text-slate-600 hover:bg-slate-100`}>
+            <ChevronLeft size={15} />
+          </button>
+          {getVisiblePages(pager.page, pager.lastPage).map((n) => (
+            <button key={n} type="button" onClick={() => pager.setPage(n)} aria-current={n === pager.page ? "page" : undefined}
+              className={`${btn} ${n === pager.page ? "brand-gradient border-transparent text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-100"}`}>
+              {n}
+            </button>
+          ))}
+          <button type="button" aria-label="Halaman berikutnya" disabled={pager.page >= pager.lastPage}
+            onClick={() => pager.setPage(pager.page + 1)} className={`${btn} border-slate-200 bg-white text-slate-600 hover:bg-slate-100`}>
+            <ChevronRight size={15} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
   const [activeTab, setActiveTab] = useState("pendaftaran");
   const [sidangFilter, setSidangFilter] = useState("all");
+  const [docSearch, setDocSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [jenisBerkasFilter, setJenisBerkasFilter] = useState("all");
+  const [pageSize, setPageSize] = useState(10);
   const [pendaftaranDocs, setPendaftaranDocs] = useState([]);
   const [rekognisiDocs, setRekognisiDocs] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -968,8 +1444,9 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
 
   const isTurnitinDoc = (doc) =>
     String(doc?.jenis_dokumen || "").toLowerCase().includes("turnitin");
+  // Dokumen Semhas kini tersimpan di tabel tersendiri (jenis_sidang "Semhas"); label lama "(Semhas)" di tabel Sempro tetap dikenali.
   const isSemhasDoc = (doc) =>
-    String(doc?.jenis_dokumen || "").toLowerCase().includes("semhas");
+    doc?.jenis_sidang === "Semhas" || String(doc?.jenis_dokumen || "").toLowerCase().includes("semhas");
 
   const matchesSidangFilter = (doc, filter) => {
     if (filter === "all") return true;
@@ -998,11 +1475,38 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
     },
   ];
 
-  const filteredPendaftaranDocs = pendaftaranDocs.filter((doc) =>
-    matchesSidangFilter(doc, sidangFilter)
-  );
+  const searchTerm = docSearch.trim().toLowerCase();
+  const matchesSlicer = (doc) => {
+    if (statusFilter !== "all" && docStatusKey(doc) !== statusFilter) return false;
+    if (!searchTerm) return true;
+    return [doc?.nama_mahasiswa, doc?.nim, doc?.nama_file]
+      .some((v) => String(v || "").toLowerCase().includes(searchTerm));
+  };
+
+  const sidangFilteredDocs = pendaftaranDocs.filter((doc) => matchesSidangFilter(doc, sidangFilter));
+  const filteredPendaftaranDocs = sidangFilteredDocs.filter(matchesSlicer);
+  const statusCount = (id) =>
+    sidangFilteredDocs.filter((d) => id === "all" || docStatusKey(d) === id).length;
   const berkasPendaftaranDocs = filteredPendaftaranDocs.filter((doc) => !isTurnitinDoc(doc));
   const berkasTurnitinDocs = filteredPendaftaranDocs.filter(isTurnitinDoc);
+  const filteredRekognisiDocs = rekognisiDocs.filter(matchesSlicer);
+
+  const slicerKey = `${activeTab}|${sidangFilter}|${statusFilter}|${searchTerm}|${jenisBerkasFilter}`;
+  const pagerPendaftaran = usePagedList(berkasPendaftaranDocs, pageSize, slicerKey);
+  const pagerTurnitin = usePagedList(berkasTurnitinDocs, pageSize, slicerKey);
+  const pagerDosen = usePagedList(filteredPendaftaranDocs, pageSize, slicerKey);
+  const pagerRekognisi = usePagedList(filteredRekognisiDocs, pageSize, slicerKey);
+  const hasSlicer = Boolean(searchTerm) || statusFilter !== "all" || jenisBerkasFilter !== "all";
+  const emptyFiltered = hasSlicer ? "Tidak ada berkas yang cocok dengan filter." : null;
+  const resetSlicer = () => {
+    setDocSearch("");
+    setStatusFilter("all");
+    setJenisBerkasFilter("all");
+  };
+  const chipCls = (active) =>
+    `rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+      active ? "brand-gradient text-white shadow-xs" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+    }`;
 
   return (
     <div className="space-y-6">
@@ -1032,7 +1536,7 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
             onClick={() => setActiveTab("pendaftaran")}
             className={`rounded-lg px-5 py-2 text-xs font-semibold transition-colors ${
               activeTab === "pendaftaran"
-                ? "bg-[#1fc2f2] text-slate-900 shadow-xs"
+                ? "brand-gradient text-white shadow-xs"
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
@@ -1043,7 +1547,7 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
             onClick={() => setActiveTab("rekognisi")}
             className={`rounded-lg px-5 py-2 text-xs font-semibold transition-colors ${
               activeTab === "rekognisi"
-                ? "bg-[#1fc2f2] text-slate-900 shadow-xs"
+                ? "brand-gradient text-white shadow-xs"
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
@@ -1054,7 +1558,7 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
         {activeTab === "pendaftaran" && (
           <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 shadow-xs">
             <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              <Filter size={13} className="text-[#0ea5e9]" />
+              <Filter size={13} className="text-brand-600" />
               <span>Filter:</span>
             </span>
             {filterOptions.map((opt) => (
@@ -1064,7 +1568,7 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
                 onClick={() => setSidangFilter(opt.id)}
                 className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                   sidangFilter === opt.id
-                    ? "bg-[#0ea5e9] text-white shadow-xs"
+                    ? "brand-gradient text-white shadow-xs"
                     : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                 }`}
               >
@@ -1075,13 +1579,92 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
         )}
       </div>
 
+      {/* Slicer: cari, status, jenis berkas, jumlah baris */}
+      <section className="card-shadow rounded-2xl border border-slate-200/90 bg-white px-5 py-4 shadow-xs">
+        <div className="flex flex-wrap items-end gap-4">
+          <label className="min-w-[240px] flex-1">
+            <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Cari Mahasiswa / File
+            </span>
+            <span className="relative block">
+              <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={docSearch}
+                onChange={(e) => setDocSearch(e.target.value)}
+                placeholder="Nama, NIM, atau nama file..."
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm text-slate-800 outline-none transition-colors placeholder:text-slate-400 focus:border-brand-500 focus:bg-white"
+              />
+            </span>
+          </label>
+
+          <label>
+            <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Baris per halaman</span>
+            <select
+              value={pageSize}
+              onChange={(e) => setPageSize(Number(e.target.value))}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800 outline-none focus:border-brand-500 focus:bg-white"
+            >
+              {DOC_PAGE_SIZES.map((n) => (
+                <option key={n} value={n}>{n} baris</option>
+              ))}
+            </select>
+          </label>
+
+          {hasSlicer && (
+            <button
+              type="button"
+              onClick={resetSlicer}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              <RotateCcw size={13} />
+              Reset Filter
+            </button>
+          )}
+        </div>
+
+        <div className="mt-4 flex flex-wrap gap-x-8 gap-y-3">
+          <div>
+            <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">Status Berkas</p>
+            <div className="flex flex-wrap gap-1.5">
+              {DOC_STATUS_OPTIONS.map((opt) => (
+                <button key={opt.id} type="button" onClick={() => setStatusFilter(opt.id)} className={chipCls(statusFilter === opt.id)}>
+                  {opt.label}
+                  {activeTab === "pendaftaran" && ` (${statusCount(opt.id)})`}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {activeTab === "pendaftaran" && isRoleAdminTA && (
+            <div>
+              <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">Jenis Berkas</p>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { id: "all", label: "Semua" },
+                  { id: "pendaftaran", label: `Pendaftaran (${berkasPendaftaranDocs.length})` },
+                  { id: "turnitin", label: `Turnitin (${berkasTurnitinDocs.length})` },
+                ].map((opt) => (
+                  <button key={opt.id} type="button" onClick={() => setJenisBerkasFilter(opt.id)} className={chipCls(jenisBerkasFilter === opt.id)}>
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
       {activeTab === "pendaftaran" ? (
         isRoleAdminTA ? (
           <div className="space-y-6">
+            {jenisBerkasFilter !== "turnitin" && (
             <DokumenListTable
               title={`File Berkas Pendaftaran (${berkasPendaftaranDocs.length})`}
               subtitle="Daftar dokumen pendaftaran sidang mahasiswa. File PDF dapat langsung dilihat (Lihat); DOC/DOCX dan PDF dapat diunduh melalui server."
-              documents={berkasPendaftaranDocs}
+              documents={pagerPendaftaran.items}
+              footer={<DocPager pager={pagerPendaftaran} />}
+              emptyText={emptyFiltered}
               loading={loading}
               kind="pendaftaran"
               showStudent
@@ -1093,11 +1676,15 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
               onDelete={handleDeletePendaftaran}
               deletingId={deletingId}
             />
+            )}
 
+            {jenisBerkasFilter !== "pendaftaran" && (
             <DokumenListTable
               title={`File Berkas Turnitin (${berkasTurnitinDocs.length})`}
               subtitle="Daftar dokumen pengecekan Turnitin / persyaratan mahasiswa. File PDF dapat langsung dilihat (Lihat); DOC/DOCX dan PDF dapat diunduh melalui server."
-              documents={berkasTurnitinDocs}
+              documents={pagerTurnitin.items}
+              footer={<DocPager pager={pagerTurnitin} />}
+              emptyText={emptyFiltered}
               loading={loading}
               kind="pendaftaran"
               showStudent
@@ -1109,12 +1696,15 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
               onDelete={handleDeletePendaftaran}
               deletingId={deletingId}
             />
+            )}
           </div>
         ) : (
           <DokumenListTable
             title={`Dokumen Pendaftaran Sidang (${filteredPendaftaranDocs.length})`}
             subtitle="File PDF dapat langsung dilihat (Lihat); DOC/DOCX dan PDF dapat diunduh melalui server."
-            documents={filteredPendaftaranDocs}
+            documents={pagerDosen.items}
+            footer={<DocPager pager={pagerDosen} />}
+            emptyText={emptyFiltered}
             loading={loading}
             kind="pendaftaran"
             showStudent
@@ -1126,9 +1716,11 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
         )
       ) : (
         <DokumenListTable
-          title="Dokumen Rekognisi Prestasi / Publikasi"
+          title={`Dokumen Rekognisi Prestasi / Publikasi (${filteredRekognisiDocs.length})`}
           subtitle="File PDF dapat langsung dilihat (Lihat); DOC/DOCX dan PDF dapat diunduh melalui server."
-          documents={rekognisiDocs}
+          documents={pagerRekognisi.items}
+          footer={<DocPager pager={pagerRekognisi} />}
+          emptyText={emptyFiltered}
           loading={loading}
           kind="rekognisi"
           showStudent
@@ -1296,7 +1888,7 @@ export function AdminRekapNilaiView({ onNotify }) {
     const val = String(statusText || "");
     if (val.startsWith("Lulus ")) return "bg-emerald-600 text-white shadow-xs";
     if (val.startsWith("Tidak Lulus ")) return "bg-rose-600 text-white shadow-xs";
-    if (val.startsWith("Sedang Mengikuti ")) return "bg-[#0ea5e9] text-white shadow-xs";
+    if (val.startsWith("Sedang Mengikuti ")) return "brand-gradient text-white shadow-xs";
     return "bg-slate-800 text-white shadow-xs";
   };
 
@@ -1331,7 +1923,7 @@ export function AdminRekapNilaiView({ onNotify }) {
           }
           className={`rounded-lg px-5 py-2 text-xs font-semibold transition-colors ${
             jenisSidang === "Sempro"
-              ? "bg-[#1fc2f2] text-slate-900 shadow-xs"
+              ? "brand-gradient text-white shadow-xs"
               : "text-slate-600 hover:text-slate-900"
           }`}
         >
@@ -1340,11 +1932,24 @@ export function AdminRekapNilaiView({ onNotify }) {
         <button
           type="button"
           onClick={() =>
+            updateFilter({ jenisSidang: "Semhas", status: [], page: 1 })
+          }
+          className={`rounded-lg px-5 py-2 text-xs font-semibold transition-colors ${
+            jenisSidang === "Semhas"
+              ? "brand-gradient text-white shadow-xs"
+              : "text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          Nilai Semhas
+        </button>
+        <button
+          type="button"
+          onClick={() =>
             updateFilter({ jenisSidang: "Sidang TA", status: [], page: 1 })
           }
           className={`rounded-lg px-5 py-2 text-xs font-semibold transition-colors ${
             jenisSidang === "Sidang TA"
-              ? "bg-[#1fc2f2] text-slate-900 shadow-xs"
+              ? "brand-gradient text-white shadow-xs"
               : "text-slate-600 hover:text-slate-900"
           }`}
         >
@@ -1356,7 +1961,7 @@ export function AdminRekapNilaiView({ onNotify }) {
       <section className="card-shadow space-y-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
-            <Filter size={16} className="text-[#0ea5e9]" />
+            <Filter size={16} className="text-brand-600" />
             <h2 className="text-sm font-bold text-slate-900">Slicer Daftar Nilai Mahasiswa</h2>
             <span className="text-xs text-slate-400">
               (Klik satu atau beberapa chip untuk memfilter data)
@@ -1391,7 +1996,7 @@ export function AdminRekapNilaiView({ onNotify }) {
                 value={filters.q}
                 onChange={(e) => updateFilter({ q: e.target.value, page: 1 })}
                 placeholder="Cari nama atau NIM mahasiswa..."
-                className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-8 text-xs text-slate-900 outline-none focus:border-[#0ea5e9] focus:ring-4 focus:ring-sky-500/10"
+                className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-8 text-xs text-slate-900 outline-none focus:border-brand-500 focus:ring-4 focus:ring-sky-500/10"
               />
               {filters.q && (
                 <button
@@ -1413,7 +2018,7 @@ export function AdminRekapNilaiView({ onNotify }) {
             <select
               value={filters.dosen}
               onChange={(e) => updateFilter({ dosen: e.target.value, page: 1 })}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-[#0ea5e9]"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-brand-500"
             >
               <option value="">Semua Dosen</option>
               {dosenFacets.map((d) => (
@@ -1433,7 +2038,7 @@ export function AdminRekapNilaiView({ onNotify }) {
               onChange={(e) =>
                 updateFilter({ per_page: Number(e.target.value), page: 1 })
               }
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-[#0ea5e9]"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-brand-500"
             >
               <option value={10}>10 baris</option>
               <option value={25}>25 baris</option>
@@ -1517,7 +2122,7 @@ export function AdminRekapNilaiView({ onNotify }) {
                     }
                     className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
                       active
-                        ? "bg-[#1e3a8a] text-white shadow-xs"
+                        ? "bg-brand-900 text-white shadow-xs"
                         : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                     }`}
                   >
@@ -1559,7 +2164,7 @@ export function AdminRekapNilaiView({ onNotify }) {
                     }
                     className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
                       active
-                        ? "bg-[#0ea5e9] text-white shadow-xs"
+                        ? "brand-gradient text-white shadow-xs"
                         : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                     }`}
                   >
@@ -1669,6 +2274,8 @@ export function AdminRekapNilaiView({ onNotify }) {
                               title={
                                 jenisSidang === "Sempro"
                                   ? "Tetapkan Lulus Sidang Sempro"
+                                  : jenisSidang === "Semhas"
+                                  ? "Tetapkan Lulus Semhas"
                                   : "Tetapkan Lulus Sidang Akhir"
                               }
                               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
@@ -1687,6 +2294,8 @@ export function AdminRekapNilaiView({ onNotify }) {
                               title={
                                 jenisSidang === "Sempro"
                                   ? "Tetapkan Tidak Lulus Sidang Sempro"
+                                  : jenisSidang === "Semhas"
+                                  ? "Tetapkan Tidak Lulus Semhas"
                                   : "Tetapkan Tidak Lulus Sidang Akhir"
                               }
                               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
@@ -1731,7 +2340,7 @@ export function AdminRekapNilaiView({ onNotify }) {
                 onClick={() => updateFilter({ page: n })}
                 className={`${pageBtn} ${
                   n === currentPage
-                    ? "border-[#0ea5e9] bg-[#0ea5e9] text-white shadow-xs"
+                    ? "border-brand-500 brand-gradient text-white shadow-xs"
                     : "text-slate-600 hover:bg-slate-50"
                 }`}
               >

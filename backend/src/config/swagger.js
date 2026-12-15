@@ -529,9 +529,6 @@ const swaggerSpec = {
                                 properties: {
                                     tanggalMulai: { type: 'string', format: 'date', example: '2026-12-07' },
                                     jumlahHari: { type: 'integer', default: 5 },
-                                    jumlahSesi: { type: 'integer', default: 9 },
-                                    jamMulaiPertama: { type: 'string', default: '08:00' },
-                                    durasiMenit: { type: 'integer', default: 60 },
                                     dryRun: { type: 'boolean', default: true }
                                 }
                             }

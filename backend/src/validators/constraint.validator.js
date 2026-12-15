@@ -12,7 +12,7 @@ const createConstraintSchema = Joi.object({
     'string.pattern.base': 'Tanggal harus berformat YYYY-MM-DD',
     'any.required': 'Tanggal wajib diisi',
   }),
-  sesiIds: Joi.array().items(Joi.number().integer().min(1).max(9)).default([]),
+  sesiIds: Joi.array().items(Joi.number().integer().min(1).max(255)).default([]), // divalidasi lagi terhadap master dbo.Sesi di service
   statusKetersediaan: Joi.string().valid('tersedia', 'diblokir').default('tersedia'),
   blokirSeharian: Joi.boolean().default(false),
   tahap: Joi.string().valid('sempro', 'sidang_akhir', 'keduanya').optional(),
@@ -25,7 +25,7 @@ const updateConstraintSchema = Joi.object({
     'string.pattern.base': 'Tanggal harus berformat YYYY-MM-DD',
     'any.required': 'Tanggal wajib diisi',
   }),
-  sesiIds: Joi.array().items(Joi.number().integer().min(1).max(9)).default([]),
+  sesiIds: Joi.array().items(Joi.number().integer().min(1).max(255)).default([]), // divalidasi lagi terhadap master dbo.Sesi di service
 });
 
 const deleteRangeSchema = Joi.object({

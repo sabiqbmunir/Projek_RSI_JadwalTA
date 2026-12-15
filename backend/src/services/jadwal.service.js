@@ -6,9 +6,6 @@ async function generate({
   tanggalMulai,
   jumlahHari = 5,
   dryRun = false,
-  jamMulaiPertama = '08:00',
-  durasiMenit = 60,
-  jumlahSesi = 9,
   requireKetersediaan = true,
   userEmail = 'system',
   ip = '127.0.0.1',
@@ -25,32 +22,39 @@ async function generate({
   const data = await repo.ambilData({
     tanggalAwal: hari[0].tanggal,
     tanggalAkhir: hari[hari.length - 1].tanggal,
-    jamMulaiPertama,
-    durasiMenit,
-    jumlahSesi,
   });
+
+  if (data.sesi.length === 0) {
+    const e = new Error('Master sesi (dbo.Sesi) kosong. Jalankan migrasi 12_rapikan_penjadwalan.sql.');
+    e.statusCode = 500;
+    e.errorCode = 'ERR-SESI-KOSONG';
+    e.isOperational = true;
+    throw e;
+  }
 
   const hasil = generateJadwal({
     ...data,
     tanggalMulai,
     jumlahHari,
-    jamMulaiPertama,
-    durasiMenit,
-    jumlahSesi,
     requireKetersediaan,
   });
 
   if (!dryRun && hasil.jadwal.length > 0) {
-    await repo.simpanJadwal(hasil.jadwal);
+    // Penyimpanan mengecek ulang bentrok di dalam kunci transaksi; baris yang bentrok dilewati
+    const { disimpan, dilewati } = await repo.simpanJadwal(hasil.jadwal);
+    hasil.jadwal = disimpan;
+    hasil.gagal = [...hasil.gagal, ...dilewati];
     await authRepository.logAudit(userEmail, 'JADWAL_GENERATED', ip, {
       tanggalMulai,
       total_dijadwalkan: hasil.jadwal.length,
       total_gagal: hasil.gagal.length,
+      total_dilewati_bentrok: dilewati.length,
     });
   }
 
   return {
     dryRun,
+    sesi: data.sesi.map(({ id_sesi, nama_sesi, jam_mulai, jam_selesai }) => ({ id_sesi, nama_sesi, jam_mulai, jam_selesai })),
     total_dijadwalkan: hasil.jadwal.length,
     total_gagal: hasil.gagal.length,
     ...hasil,

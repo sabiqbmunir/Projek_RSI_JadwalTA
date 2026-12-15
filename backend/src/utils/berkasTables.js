@@ -1,7 +1,7 @@
-const JENIS_SIDANG_VALID = Object.freeze(['Sempro', 'Sidang TA']);
+const JENIS_SIDANG_VALID = Object.freeze(['Sempro', 'Semhas', 'Sidang TA']);
 
 /**
- * Menormalkan varian input jenis_sidang ke nilai baku sistem: 'Sempro' atau 'Sidang TA'.
+ * Menormalkan varian input jenis_sidang ke nilai baku sistem: 'Sempro', 'Semhas', atau 'Sidang TA'.
  */
 function normalizeJenisSidang(value) {
     if (value === undefined || value === null || String(value).trim() === '') {
@@ -13,6 +13,9 @@ function normalizeJenisSidang(value) {
 
     if (compact === 'sempro' || compact === 'seminarproposal') {
         return 'Sempro';
+    }
+    if (compact === 'semhas' || compact === 'seminarhasil') {
+        return 'Semhas';
     }
     if (
         compact === 'sidangta' ||
@@ -33,6 +36,11 @@ const PENDAFTARAN_TABLE_MAP = Object.freeze({
         berkasTable: 'dbo.Berkas_Pendaftaran_Sempro',
         dokumenTable: 'dbo.Dokumen_Pendaftaran_Sempro'
     }),
+    Semhas: Object.freeze({
+        jenisSidang: 'Semhas',
+        berkasTable: 'dbo.Berkas_Pendaftaran_Semhas',
+        dokumenTable: 'dbo.Dokumen_Pendaftaran_Semhas'
+    }),
     'Sidang TA': Object.freeze({
         jenisSidang: 'Sidang TA',
         berkasTable: 'dbo.Berkas_Pendaftaran_SidangTA',
@@ -52,7 +60,7 @@ function resolvePendaftaranTables(rawJenisSidang) {
             : null;
 
     if (!mapped) {
-        const err = new Error('Jenis sidang wajib berupa Sempro atau Sidang TA.');
+        const err = new Error('Jenis sidang wajib berupa Sempro, Semhas, atau Sidang TA.');
         err.statusCode = 400;
         err.errorCode = 'ERR-VAL-02';
         err.isOperational = true;

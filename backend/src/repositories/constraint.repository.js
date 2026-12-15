@@ -4,8 +4,26 @@
 const { getPool, getSql } = require('../config/database');
 
 /**
- * Simpan constraint jadwal kosong dosen
- * @param {Object} data - Data constraint
+ * Simpan sesi-sesi (id_sesi master dbo.Sesi) untuk satu baris Jadwal_Kosong_Dosen.
+ * Sesi yang sudah ada dilewati (PK id_jadwal_kosong + id_sesi).
+ */
+async function _insertSesi(tx, sql, idJadwalKosong, sesiIds = []) {
+  for (const idSesi of [...new Set(sesiIds)]) {
+    await new sql.Request(tx)
+      .input('id', sql.Int, idJadwalKosong)
+      .input('id_sesi', sql.TinyInt, idSesi)
+      .query(`
+        IF NOT EXISTS (SELECT 1 FROM dbo.Jadwal_Kosong_Sesi WHERE id_jadwal_kosong = @id AND id_sesi = @id_sesi)
+          INSERT INTO dbo.Jadwal_Kosong_Sesi (id_jadwal_kosong, id_sesi) VALUES (@id, @id_sesi)
+      `);
+  }
+}
+
+/**
+ * Simpan constraint jadwal kosong dosen.
+ * Satu dosen hanya punya SATU baris per tanggal (UQ_JKD_nip_tanggal): bila tanggal itu sudah ada,
+ * sesi baru digabungkan ke baris yang sama.
+ * @param {{nip:string, tanggal:string, sesiIds:number[]}} data
  * @returns {Promise<Object>} - Constraint yang disimpan dengan id
  */
 async function simpanConstraint(data) {
@@ -16,40 +34,33 @@ async function simpanConstraint(data) {
   try {
     await tx.begin();
 
-    // Insert ke Jadwal_Kosong_Dosen
-    const resJKD = await new sql.Request(tx)
+    const res = await new sql.Request(tx)
       .input('nip', sql.VarChar(25), data.nip)
       .input('hari_tanggal', sql.Date, data.tanggal)
       .query(`
-        INSERT INTO dbo.Jadwal_Kosong_Dosen (nip, hari_tanggal, id_jadwal)
-        OUTPUT inserted.id_jadwal_kosong
-        VALUES (@nip, @hari_tanggal, NULL)
+        DECLARE @id INT = (SELECT id_jadwal_kosong FROM dbo.Jadwal_Kosong_Dosen WITH (UPDLOCK, HOLDLOCK)
+                           WHERE nip = @nip AND hari_tanggal = @hari_tanggal);
+        IF @id IS NULL
+        BEGIN
+          INSERT INTO dbo.Jadwal_Kosong_Dosen (nip, hari_tanggal) VALUES (@nip, @hari_tanggal);
+          SET @id = SCOPE_IDENTITY();
+          SELECT @id AS id_jadwal_kosong, CAST(0 AS BIT) AS digabung;
+        END
+        ELSE
+          SELECT @id AS id_jadwal_kosong, CAST(1 AS BIT) AS digabung;
       `);
+    const { id_jadwal_kosong: idJadwalKosong, digabung } = res.recordset[0];
 
-    const idJadwalKosong = resJKD.recordset[0].id_jadwal_kosong;
-
-    // Insert sesi-sesi yang tersedia
-    if (Array.isArray(data.sesiIds) && data.sesiIds.length > 0) {
-      for (const sesiId of data.sesiIds) {
-        const sesiLabel = `Sesi ${sesiId}`;
-        await new sql.Request(tx)
-          .input('id_jadwal_kosong', sql.Int, idJadwalKosong)
-          .input('sesi_jam', sql.NVarChar(30), sesiLabel)
-          .query(`
-            INSERT INTO dbo.Jadwal_Kosong_Sesi (id_jadwal_kosong, sesi_jam)
-            VALUES (@id_jadwal_kosong, @sesi_jam)
-          `);
-      }
-    }
-
+    await _insertSesi(tx, sql, idJadwalKosong, data.sesiIds);
     await tx.commit();
 
     return {
       id_jadwal_kosong: idJadwalKosong,
+      digabung: Boolean(digabung),
       ...data,
     };
   } catch (err) {
-    await tx.rollback();
+    await tx.rollback().catch(() => {}); // jangan sampai menutupi error asli
     throw err;
   }
 }
@@ -65,41 +76,38 @@ async function getConstraintList(filters = {}) {
   const req = pool.request();
 
   const where = [];
-  
   if (filters.nip) {
     req.input('nip', sql.VarChar(25), filters.nip);
     where.push('jkd.nip = @nip');
   }
-
-  if (filters.tanggalMulai && filters.tanggalAkhir) {
-    req.input('tanggalMulai', sql.Date, filters.tanggalMulai);
-    req.input('tanggalAkhir', sql.Date, filters.tanggalAkhir);
-    where.push('jkd.hari_tanggal BETWEEN @tanggalMulai AND @tanggalAkhir');
-  } else if (filters.tanggalMulai) {
+  if (filters.tanggalMulai) {
     req.input('tanggalMulai', sql.Date, filters.tanggalMulai);
     where.push('jkd.hari_tanggal >= @tanggalMulai');
-  } else if (filters.tanggalAkhir) {
+  }
+  if (filters.tanggalAkhir) {
     req.input('tanggalAkhir', sql.Date, filters.tanggalAkhir);
     where.push('jkd.hari_tanggal <= @tanggalAkhir');
   }
 
   const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
-
   const result = await req.query(`
     SELECT
       jkd.id_jadwal_kosong,
       jkd.nip,
       d.nama AS nama_dosen,
       jkd.hari_tanggal,
-      jks.sesi_jam
+      s.id_sesi,
+      s.nama_sesi,
+      CONVERT(VARCHAR(5), s.jam_mulai, 108) AS jam_mulai,
+      CONVERT(VARCHAR(5), s.jam_selesai, 108) AS jam_selesai
     FROM dbo.Jadwal_Kosong_Dosen jkd
     INNER JOIN dbo.Dosen d ON d.nip = jkd.nip
     LEFT JOIN dbo.Jadwal_Kosong_Sesi jks ON jks.id_jadwal_kosong = jkd.id_jadwal_kosong
+    LEFT JOIN dbo.Sesi s ON s.id_sesi = jks.id_sesi
     ${whereSql}
-    ORDER BY jkd.hari_tanggal ASC, jkd.nip ASC, jks.sesi_jam ASC
+    ORDER BY jkd.hari_tanggal ASC, jkd.nip ASC, s.jam_mulai ASC
   `);
 
-  // Group by id_jadwal_kosong
   const grouped = new Map();
   for (const row of result.recordset) {
     const key = row.id_jadwal_kosong;
@@ -108,19 +116,16 @@ async function getConstraintList(filters = {}) {
         id_jadwal_kosong: row.id_jadwal_kosong,
         nip: row.nip,
         nama_dosen: row.nama_dosen,
-        tanggal: row.hari_tanggal instanceof Date 
-          ? row.hari_tanggal.toISOString().slice(0, 10) 
+        tanggal: row.hari_tanggal instanceof Date
+          ? row.hari_tanggal.toISOString().slice(0, 10)
           : String(row.hari_tanggal || '').slice(0, 10),
         sesiList: [],
       });
     }
-    if (row.sesi_jam) {
-      // Extract sesi number from "Sesi 1", "Sesi 2", etc
-      const match = /Sesi\s*(\d+)/i.exec(row.sesi_jam);
-      const sesiId = match ? parseInt(match[1], 10) : null;
+    if (row.id_sesi !== null && row.id_sesi !== undefined) {
       grouped.get(key).sesiList.push({
-        sesi_jam: row.sesi_jam,
-        sesi_id: sesiId,
+        sesi_id: Number(row.id_sesi),
+        sesi_jam: `${row.nama_sesi} (${row.jam_mulai}-${row.jam_selesai})`,
       });
     }
   }
@@ -162,7 +167,7 @@ async function updateConstraint(idJadwalKosong, data) {
     await tx.begin();
 
     // Update tanggal di Jadwal_Kosong_Dosen
-    await new sql.Request(tx)
+    const upd = await new sql.Request(tx)
       .input('id', sql.Int, idJadwalKosong)
       .input('tanggal', sql.Date, data.tanggal)
       .query(`
@@ -171,27 +176,17 @@ async function updateConstraint(idJadwalKosong, data) {
         WHERE id_jadwal_kosong = @id
       `);
 
-    // Hapus semua sesi lama
+    // Constraint tidak ditemukan -> kembalikan null (service memetakan ke 404)
+    if (!upd.rowsAffected || upd.rowsAffected[0] === 0) {
+      await tx.rollback();
+      return null;
+    }
+
+    // Ganti seluruh sesi
     await new sql.Request(tx)
       .input('id', sql.Int, idJadwalKosong)
-      .query(`
-        DELETE FROM dbo.Jadwal_Kosong_Sesi
-        WHERE id_jadwal_kosong = @id
-      `);
-
-    // Insert sesi-sesi baru
-    if (Array.isArray(data.sesiIds) && data.sesiIds.length > 0) {
-      for (const sesiId of data.sesiIds) {
-        const sesiLabel = `Sesi ${sesiId}`;
-        await new sql.Request(tx)
-          .input('id', sql.Int, idJadwalKosong)
-          .input('sesi_jam', sql.NVarChar(30), sesiLabel)
-          .query(`
-            INSERT INTO dbo.Jadwal_Kosong_Sesi (id_jadwal_kosong, sesi_jam)
-            VALUES (@id, @sesi_jam)
-          `);
-      }
-    }
+      .query(`DELETE FROM dbo.Jadwal_Kosong_Sesi WHERE id_jadwal_kosong = @id`);
+    await _insertSesi(tx, sql, idJadwalKosong, data.sesiIds);
 
     await tx.commit();
 
@@ -200,7 +195,7 @@ async function updateConstraint(idJadwalKosong, data) {
       ...data,
     };
   } catch (err) {
-    await tx.rollback();
+    await tx.rollback().catch(() => {}); // jangan sampai menutupi error asli
     throw err;
   }
 }

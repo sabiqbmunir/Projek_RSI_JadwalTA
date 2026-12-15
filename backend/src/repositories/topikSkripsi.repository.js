@@ -1,97 +1,92 @@
 const { getPool, getSql } = require('../config/database');
 
+const PEMBIMBING_DISETUJUI_SQL = `
+    m.nim IN (
+        SELECT p.nim
+        FROM Pembimbing p
+        WHERE p.nip = @nip
+          AND LOWER(LTRIM(RTRIM(ISNULL(p.status, '')))) = 'disetujui'
+    )
+`;
+
 class TopikSkripsiRepository {
     /**
      * Mengambil daftar mahasiswa beserta topik skripsi mereka (jika ada).
      * Untuk fitur "Kepakaran Skripsi" di dashboard dosen.
-     * 
-     * Jika dipanggil oleh DOSEN: hanya tampilkan mahasiswa bimbingan (status 'Disetujui')
-     * Jika dipanggil oleh ADMIN/STAFF: tampilkan semua mahasiswa
+     *
+     * Jika pemanggil punya NIP (dosen): hanya tampilkan mahasiswa BIMBINGAN (status 'Disetujui').
+     * Jika tidak punya NIP: tampilkan semua mahasiswa.
      */
-    async getMahasiswaWithTopik({ page = 1, per_page = 15, search = '', nip = null, role = null }) {
-        try {
-            const pool = await getPool();
-            const sql = getSql();
-            const offset = (page - 1) * per_page;
+    async getMahasiswaWithTopik({ page = 1, per_page = 15, search = '', nip = null }) {
+        const pool = await getPool();
+        const sql = getSql();
+        const offset = (page - 1) * per_page;
+        const cleanNip = nip ? String(nip).trim() : '';
 
-            // Normalize role
-            const normalizedRole = String(role || '').toLowerCase();
-            const isDosen = normalizedRole.includes('dosen') && !normalizedRole.includes('admin') && !normalizedRole.includes('staff');
+        const whereConditions = [];
+        if (cleanNip) whereConditions.push(PEMBIMBING_DISETUJUI_SQL);
+        if (search) whereConditions.push('(m.nama LIKE @q OR m.nim LIKE @q)');
+        const whereClause = whereConditions.length > 0 ? `WHERE ${whereConditions.join(' AND ')}` : '';
 
-            console.log('[TopikSkripsi] getMahasiswaWithTopik:', { isDosen, nip, role, normalizedRole });
+        const bind = (req) => {
+            if (search) req.input('q', sql.NVarChar(100), `%${search}%`);
+            if (cleanNip) req.input('nip', sql.VarChar(25), cleanNip);
+            return req;
+        };
 
-            // Build WHERE clause
-            let whereConditions = [];
-            
-            // Filter untuk dosen: hanya mahasiswa bimbingan dengan status 'Disetujui'
-            if (isDosen && nip) {
-                whereConditions.push(`
-                    EXISTS (
-                        SELECT 1 FROM Pembimbing p 
-                        WHERE p.nim = m.nim 
-                        AND p.nip = @nip 
-                        AND LOWER(LTRIM(RTRIM(ISNULL(p.status, '')))) = 'disetujui'
-                    )
-                `);
-            }
+        const countRes = await bind(pool.request()).query(`
+            SELECT COUNT(*) AS total
+            FROM Mahasiswa m
+            ${whereClause}
+        `);
+        const total = countRes.recordset[0].total;
 
-            // Filter search
-            if (search) {
-                whereConditions.push('(m.nama LIKE @q OR m.nim LIKE @q)');
-            }
+        const dataReq = bind(pool.request());
+        dataReq.input('offset', sql.Int, offset);
+        dataReq.input('per_page', sql.Int, per_page);
+        const dataRes = await dataReq.query(`
+            SELECT
+                m.nim,
+                m.nama,
+                m.judul,
+                ts.topik AS kepakaran
+            FROM Mahasiswa m
+            LEFT JOIN Topik_Skripsi ts ON ts.nim = m.nim
+            ${whereClause}
+            ORDER BY m.nim ASC
+            OFFSET @offset ROWS FETCH NEXT @per_page ROWS ONLY
+        `);
 
-            const whereClause = whereConditions.length > 0 
-                ? 'WHERE ' + whereConditions.join(' AND ')
-                : '';
+        return { data: dataRes.recordset, total };
+    }
 
-            console.log('[TopikSkripsi] WHERE clause:', whereClause);
+    /** Mengecek apakah mahasiswa terdaftar. */
+    async mahasiswaExists(nim) {
+        const pool = await getPool();
+        const sql = getSql();
+        const req = pool.request();
+        req.input('nim', sql.VarChar(15), nim);
+        const res = await req.query(`SELECT 1 AS ok FROM Mahasiswa WHERE nim = @nim`);
+        return res.recordset.length > 0;
+    }
 
-            // Count query
-            const countReq = pool.request();
-            if (search) countReq.input('q', sql.NVarChar(100), `%${search}%`);
-            if (isDosen && nip) countReq.input('nip', sql.VarChar(50), nip);
-
-            const countRes = await countReq.query(`
-                SELECT COUNT(*) AS total 
-                FROM Mahasiswa m 
-                ${whereClause}
-            `);
-            const total = countRes.recordset[0].total;
-
-            console.log('[TopikSkripsi] Total mahasiswa:', total);
-
-            // Data query
-            const dataReq = pool.request();
-            if (search) dataReq.input('q', sql.NVarChar(100), `%${search}%`);
-            if (isDosen && nip) dataReq.input('nip', sql.VarChar(50), nip);
-            dataReq.input('offset', sql.Int, offset);
-            dataReq.input('per_page', sql.Int, per_page);
-
-            const dataRes = await dataReq.query(`
-                SELECT
-                    m.nim,
-                    m.nama,
-                    m.judul,
-                    ts.topik AS kepakaran
-                FROM Mahasiswa m
-                LEFT JOIN Topik_Skripsi ts ON ts.nim = m.nim
-                ${whereClause}
-                ORDER BY m.nim ASC
-                OFFSET @offset ROWS FETCH NEXT @per_page ROWS ONLY
-            `);
-
-            console.log('[TopikSkripsi] Data fetched:', dataRes.recordset.length, 'rows');
-
-            return { data: dataRes.recordset, total };
-        } catch (error) {
-            console.error('[TopikSkripsi] Error in getMahasiswaWithTopik:', error);
-            throw error;
-        }
+    /** Mengecek apakah dosen (NIP) adalah pembimbing disetujui dari mahasiswa (NIM). */
+    async isPembimbingDisetujui(nip, nim) {
+        const pool = await getPool();
+        const sql = getSql();
+        const req = pool.request();
+        req.input('nip', sql.VarChar(25), nip);
+        req.input('nim', sql.VarChar(15), nim);
+        const res = await req.query(`
+            SELECT 1 AS ok
+            FROM Mahasiswa m
+            WHERE m.nim = @nim AND ${PEMBIMBING_DISETUJUI_SQL}
+        `);
+        return res.recordset.length > 0;
     }
 
     /**
-     * Update atau insert topik kepakaran mahasiswa ke tabel Topik_Skripsi.
-     * Jika nim sudah ada, update topik. Jika belum ada, insert baru.
+     * Update atau insert topik kepakaran mahasiswa ke tabel Topik_Skripsi (atomik via MERGE).
      */
     async upsertTopikSkripsi(nim, topik) {
         const pool = await getPool();
@@ -101,27 +96,19 @@ class TopikSkripsiRepository {
         request.input('nim', sql.VarChar(15), nim);
         request.input('topik', sql.NVarChar(100), topik);
 
-        // Cek apakah nim sudah ada di Topik_Skripsi
-        const checkRes = await request.query(`
-            SELECT nim FROM Topik_Skripsi WHERE nim = @nim
+        const res = await request.query(`
+            MERGE Topik_Skripsi WITH (HOLDLOCK) AS target
+            USING (SELECT @nim AS nim, @topik AS topik) AS src
+                ON target.nim = src.nim
+            WHEN MATCHED THEN
+                UPDATE SET topik = src.topik
+            WHEN NOT MATCHED THEN
+                INSERT (nim, topik) VALUES (src.nim, src.topik)
+            OUTPUT $action AS merge_action;
         `);
 
-        if (checkRes.recordset.length > 0) {
-            // UPDATE
-            await request.query(`
-                UPDATE Topik_Skripsi
-                SET topik = @topik
-                WHERE nim = @nim
-            `);
-            return { action: 'updated', nim, topik };
-        } else {
-            // INSERT
-            await request.query(`
-                INSERT INTO Topik_Skripsi (nim, topik)
-                VALUES (@nim, @topik)
-            `);
-            return { action: 'inserted', nim, topik };
-        }
+        const action = res.recordset[0]?.merge_action === 'UPDATE' ? 'updated' : 'inserted';
+        return { action, nim, topik };
     }
 
     /**

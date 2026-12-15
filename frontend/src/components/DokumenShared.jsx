@@ -165,7 +165,7 @@ export function PdfPreviewModal({ previewState, onClose }) {
                   href={previewState.blobUrl}
                   download={previewState.fileName}
                   onClick={(e) => launchFileFlyFromElement(e.currentTarget)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0ea5e9] px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-600"
+                  className="inline-flex items-center gap-1.5 rounded-lg brand-gradient px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-600"
                 >
                   <Download size={13} />
                   <span>Unduh</span>
@@ -219,6 +219,8 @@ export function DokumenListTable({
   onDelete,
   deletingId = null,
   onReupload = null,
+  emptyText = null,
+  footer = null,
 }) {
   const [confirmId, setConfirmId] = useState(null);
   const hasStatusCol = showStatus || Boolean(onUpdateStatus);
@@ -260,7 +262,7 @@ export function DokumenListTable({
             ) : documents.length === 0 ? (
               <tr>
                 <td colSpan={totalCols} className="px-6 py-8 text-center text-slate-400">
-                  Belum ada dokumen yang diunggah.
+                  {emptyText || "Belum ada dokumen yang diunggah."}
                 </td>
               </tr>
             ) : (
@@ -474,6 +476,7 @@ export function DokumenListTable({
           </tbody>
         </table>
       </div>
+      {footer}
     </section>
   );
 }

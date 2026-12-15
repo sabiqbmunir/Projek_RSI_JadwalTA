@@ -1,5 +1,10 @@
 const { getPool, getSql } = require('../config/database');
 
+// Nilai Dosen.role untuk akun dosen yang hanya dipakai sebagai akun Admin Divisi TA. Dosen dengan role ini
+// tidak ditampilkan di daftar Dosen Pembimbing, tetapi akun & data lainnya tetap utuh (bisa login seperti biasa).
+// Untuk menampilkannya lagi: UPDATE dbo.Dosen SET role = N'Dosen' WHERE nip = '<nip>'.
+const ROLE_DOSEN_DISEMBUNYIKAN = 'Admin Saja';
+
 class UserRepository {
     /**
      * Mengambil daftar dosen beserta bidang kepakaran (terurut ASC) & jumlah bimbingan aktif.
@@ -10,16 +15,18 @@ class UserRepository {
         const offset = (page - 1) * per_page;
 
         const countReq = pool.request();
-        let whereClause = '';
+        countReq.input('role_sembunyi', sql.NVarChar(30), ROLE_DOSEN_DISEMBUNYIKAN);
+        let whereClause = 'WHERE d.role <> @role_sembunyi';
         if (search) {
             countReq.input('q', sql.NVarChar(100), `%${search}%`);
-            whereClause = 'WHERE d.nama LIKE @q OR d.nip LIKE @q';
+            whereClause += ' AND (d.nama LIKE @q OR d.nip LIKE @q)';
         }
 
         const countRes = await countReq.query(`SELECT COUNT(*) AS total FROM Dosen d ${whereClause}`);
         const total = countRes.recordset[0].total;
 
         const dataReq = pool.request();
+        dataReq.input('role_sembunyi', sql.NVarChar(30), ROLE_DOSEN_DISEMBUNYIKAN);
         if (search) dataReq.input('q', sql.NVarChar(100), `%${search}%`);
         dataReq.input('offset', sql.Int, offset);
         dataReq.input('per_page', sql.Int, per_page);

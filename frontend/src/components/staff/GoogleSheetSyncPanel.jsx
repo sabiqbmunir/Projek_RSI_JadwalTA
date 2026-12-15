@@ -209,7 +209,7 @@ export default function GoogleSheetSyncPanel({ onNotify }) {
             className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold text-white transition-colors ${
               syncing
                 ? 'cursor-not-allowed bg-slate-300 text-slate-500'
-                : 'btn-primary-shadow bg-[#0ea5e9] hover:bg-sky-600'
+                : 'btn-primary-shadow brand-gradient hover:bg-sky-600'
             }`}
           >
             <RefreshCw size={15} className={syncing ? 'animate-spin' : ''} />
@@ -291,7 +291,7 @@ export default function GoogleSheetSyncPanel({ onNotify }) {
             disabled={syncing}
             onClick={() => setCreateRooms((prev) => !prev)}
             className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors focus:outline-none focus:ring-4 focus:ring-sky-500/15 ${
-              createRooms ? 'bg-[#0ea5e9]' : 'bg-slate-300'
+              createRooms ? 'brand-gradient' : 'bg-slate-300'
             } ${syncing ? 'cursor-not-allowed opacity-60' : ''}`}
           >
             <span
@@ -580,7 +580,7 @@ export default function GoogleSheetSyncPanel({ onNotify }) {
               <button
                 type="button"
                 onClick={handleConfirmSync}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0ea5e9] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-sky-600"
+                className="inline-flex items-center gap-1.5 rounded-xl brand-gradient px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-sky-600"
               >
                 <RefreshCw size={14} />
                 <span>Ya, Perbarui Sekarang</span>

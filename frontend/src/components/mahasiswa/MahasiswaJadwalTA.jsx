@@ -35,6 +35,11 @@ export default function MahasiswaJadwalTA({ jadwalList = [], jadwalLoading = fal
         data: jadwalList.filter((j) => j.jenis_sidang === "Sempro").map(mapRow),
       },
       {
+        key: "semhas",
+        label: "Seminar Hasil",
+        data: jadwalList.filter((j) => j.jenis_sidang === "Semhas").map(mapRow),
+      },
+      {
         key: "sidang",
         label: "Sidang TA",
         data: jadwalList.filter((j) => j.jenis_sidang === "Sidang TA").map(mapRow),
@@ -66,7 +71,7 @@ export default function MahasiswaJadwalTA({ jadwalList = [], jadwalLoading = fal
       <div className="card-shadow rounded-2xl border border-slate-200/90 bg-white px-8 py-5 shadow-xs">
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">Jadwal Ujian TA</h1>
         <p className="mt-1 text-xs text-slate-500">
-          Jadwal pelaksanaan Seminar Proposal dan Sidang Tugas Akhir mahasiswa.
+          Jadwal pelaksanaan Seminar Proposal, Seminar Hasil, dan Sidang Tugas Akhir mahasiswa.
         </p>
       </div>
 
@@ -80,7 +85,7 @@ export default function MahasiswaJadwalTA({ jadwalList = [], jadwalLoading = fal
             className={[
               "rounded-lg px-6 py-2.5 text-sm font-semibold transition-colors",
               tab === t.key
-                ? "bg-[#1fc2f2] text-slate-900 shadow-xs"
+                ? "brand-gradient text-white shadow-xs"
                 : "text-slate-600 hover:text-slate-900",
             ].join(" ")}
           >
@@ -174,7 +179,7 @@ export default function MahasiswaJadwalTA({ jadwalList = [], jadwalLoading = fal
                 onClick={() => setPage(n)}
                 className={`${pageBtn} ${
                   n === page
-                    ? "border-[#0ea5e9] bg-[#0ea5e9] text-white shadow-xs"
+                    ? "border-brand-500 brand-gradient text-white shadow-xs"
                     : "text-slate-600 hover:bg-slate-50"
                 }`}
               >

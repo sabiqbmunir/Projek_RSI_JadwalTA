@@ -382,6 +382,37 @@ export const authApi = {
         });
     },
 
+    async getInputNilaiList({
+        jenis_sidang = 'Sempro',
+        scope = '',
+        q = '',
+        status = '',
+        prodi = '',
+        angkatan = '',
+        page = 1,
+        per_page = 10
+    } = {}) {
+        const params = new URLSearchParams();
+        if (jenis_sidang) params.set('jenis_sidang', jenis_sidang);
+        if (scope) params.set('scope', scope);
+        params.set('page', String(page || 1));
+        params.set('per_page', String(per_page || 10));
+        if (q) params.set('q', q);
+        if (status) params.set('status', status);
+        if (prodi) params.set('prodi', prodi);
+        if (angkatan) params.set('angkatan', angkatan);
+        return await apiFetch(`/nilai/input?${params.toString()}`, {
+            method: 'GET'
+        });
+    },
+
+    async saveNilai(nim, { jenis_sidang, nilai }) {
+        return await apiFetch(`/nilai/${encodeURIComponent(nim)}/input`, {
+            method: 'PUT',
+            body: JSON.stringify({ jenis_sidang, nilai })
+        });
+    },
+
     async updateStatusSidang(nim, { jenis_sidang, keputusan }) {
         return await apiFetch(`/nilai/${encodeURIComponent(nim)}/status-sidang`, {
             method: 'PATCH',
@@ -390,6 +421,10 @@ export const authApi = {
     },
 
     // ===== CONSTRAINT JADWAL DOSEN =====
+    async getSesi() {
+        return await apiFetch('/sesi', { method: 'GET' });
+    },
+
     async getConstraintList({ nip = '', tanggal_mulai = '', tanggal_akhir = '' } = {}) {
         const params = new URLSearchParams();
         if (nip) params.set('nip', nip);

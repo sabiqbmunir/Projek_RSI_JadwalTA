@@ -76,9 +76,11 @@ class AuthService {
                 kepakaran: user.kepakaran || null,
                 jumlah_bimbingan: user.jumlah_bimbingan !== undefined ? user.jumlah_bimbingan : null,
                 status_sempro: user.status_sempro || null,
+                status_semhas: user.status_semhas || null,
                 status_sidang_ta: user.status_sidang_ta || null,
                 status_sekarang: user.status_sekarang || null,
                 status_berkas_sempro: user.status_berkas_sempro || null,
+                status_berkas_semhas: user.status_berkas_semhas || null,
                 status_berkas_sidang_ta: user.status_berkas_sidang_ta || null,
                 status_sempro_diperbarui: user.status_sempro_diperbarui || null,
                 status_sidang_ta_diperbarui: user.status_sidang_ta_diperbarui || null

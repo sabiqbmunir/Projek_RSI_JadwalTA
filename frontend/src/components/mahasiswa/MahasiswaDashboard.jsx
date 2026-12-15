@@ -87,7 +87,7 @@ export default function MahasiswaDashboard({
   };
 
   return (
-    <div className="flex min-h-screen bg-[#eff3f8] font-sans text-slate-800">
+    <div className="flex min-h-screen app-bg font-sans text-slate-800">
       {/* Sidebar Mahasiswa */}
       <MahasiswaSidebar
         activeMenu={activeMenu}

@@ -120,7 +120,7 @@ class AuthRepository {
     }
 
     /**
-     * Mengambil status Sempro, Sidang TA, dan status aktif saat ini untuk satu mahasiswa.
+     * Mengambil status Sempro, Semhas, Sidang TA, dan status aktif saat ini untuk satu mahasiswa.
      */
     async getMahasiswaSidangStatus(nim) {
         const pool = await getPool();
@@ -132,6 +132,9 @@ class AuthRepository {
             SELECT
                 (SELECT TOP 1 [status] FROM dbo.Status_Sidang WHERE nim = @nim AND jenis_sidang = N'Sempro') AS ss_sempro,
                 (SELECT TOP 1 tanggal_diperbarui FROM dbo.Status_Sidang WHERE nim = @nim AND jenis_sidang = N'Sempro') AS tgl_sempro,
+                (SELECT TOP 1 [status] FROM dbo.Status_Sidang WHERE nim = @nim AND jenis_sidang = N'Semhas') AS ss_semhas,
+                (SELECT TOP 1 tanggal_diperbarui FROM dbo.Status_Sidang WHERE nim = @nim AND jenis_sidang = N'Semhas') AS tgl_semhas,
+                (SELECT TOP 1 [status] FROM dbo.Berkas_Pendaftaran_Semhas WHERE nim = @nim ORDER BY id_berkas ASC) AS bp_semhas,
                 (SELECT TOP 1 [status] FROM dbo.Status_Sidang WHERE nim = @nim AND jenis_sidang = N'Sidang TA') AS ss_sidang,
                 (SELECT TOP 1 tanggal_diperbarui FROM dbo.Status_Sidang WHERE nim = @nim AND jenis_sidang = N'Sidang TA') AS tgl_sidang,
                 (SELECT TOP 1 [status] FROM dbo.Berkas_Pendaftaran_Sempro WHERE nim = @nim ORDER BY id_berkas ASC) AS bp_sempro,
@@ -150,6 +153,14 @@ class AuthRepository {
             ? 'Sedang Mengikuti Sempro'
             : 'Belum Mengikuti Sidang';
 
+        const ssSemhas = norm(row.ss_semhas);
+        const bpSemhas = norm(row.bp_semhas).toLowerCase();
+        const statusSemhas = isFinal(ssSemhas)
+            ? ssSemhas
+            : bpSemhas === 'approve'
+            ? 'Sedang Mengikuti Semhas'
+            : 'Belum Mengikuti Sidang';
+
         const ssSidang = norm(row.ss_sidang);
         const bpSidang = norm(row.bp_sidang).toLowerCase();
         const statusSidangTA = isFinal(ssSidang)
@@ -158,16 +169,20 @@ class AuthRepository {
             ? 'Sedang Mengikuti Sidang Akhir'
             : 'Belum Mengikuti Sidang';
 
+        const BELUM = 'Belum Mengikuti Sidang';
         const statusSekarang =
-            statusSidangTA !== 'Belum Mengikuti Sidang' ? statusSidangTA : statusSempro;
+            statusSidangTA !== BELUM ? statusSidangTA : statusSemhas !== BELUM ? statusSemhas : statusSempro;
 
         return {
             status_sempro: statusSempro,
+            status_semhas: statusSemhas,
             status_sidang_ta: statusSidangTA,
             status_sekarang: statusSekarang,
             status_berkas_sempro: row.bp_sempro || null,
+            status_berkas_semhas: row.bp_semhas || null,
             status_berkas_sidang_ta: row.bp_sidang || null,
             status_sempro_diperbarui: row.tgl_sempro || null,
+            status_semhas_diperbarui: row.tgl_semhas || null,
             status_sidang_ta_diperbarui: row.tgl_sidang || null
         };
     }

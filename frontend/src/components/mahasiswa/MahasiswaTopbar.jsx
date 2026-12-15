@@ -36,7 +36,7 @@ export default function MahasiswaTopbar({
   };
 
   return (
-    <header className="card-shadow flex h-[54px] items-center justify-between gap-6 rounded-xl bg-white px-6 shadow-xs">
+    <header className="card-shadow flex h-[54px] items-center justify-between gap-6 rounded-xl border border-white/60 bg-white/85 px-6 backdrop-blur-md">
       {/* Toast Notice */}
       <div className="flex-1">
         {actionNotice ? (
@@ -93,7 +93,7 @@ export default function MahasiswaTopbar({
                         !msg.status_dibaca ? "bg-sky-50/40" : ""
                       }`}
                     >
-                      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sky-100 text-[#0ea5e9]">
+                      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sky-100 text-brand-600">
                         <Mail size={13} />
                       </div>
                       <div className="min-w-0 flex-1">
@@ -122,7 +122,7 @@ export default function MahasiswaTopbar({
                     setNotifOpen(false);
                     onOpenPesan();
                   }}
-                  className="flex w-full items-center justify-center gap-1.5 border-t border-slate-100 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-[#0ea5e9] transition hover:bg-sky-50"
+                  className="flex w-full items-center justify-center gap-1.5 border-t border-slate-100 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-brand-600 transition hover:bg-sky-50"
                 >
                   <span>Lihat Semua Pesan</span>
                   <ArrowRight size={13} />
@@ -134,7 +134,7 @@ export default function MahasiswaTopbar({
 
         {/* User Pill */}
         <div className="flex items-center gap-3">
-          <div className="relative flex h-8 w-8 items-center justify-center rounded-full bg-[#0a87d3] text-sm font-bold text-white shadow-xs">
+          <div className="relative flex h-8 w-8 items-center justify-center rounded-full brand-gradient text-sm font-bold text-white shadow-xs">
             {initial}
             <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-emerald-500" />
           </div>

@@ -86,11 +86,11 @@ IF NOT EXISTS (SELECT 1 FROM dbo.Topik_Skripsi WHERE nim = 'M0523007')
    2. RUANGAN TAMBAHAN
    ========================================================== */
 IF NOT EXISTS (SELECT 1 FROM dbo.Ruangan WHERE nama_ruangan = N'Ruang Sidang 1')
-    INSERT INTO dbo.Ruangan (nama_ruangan, hari, jam) VALUES (N'Ruang Sidang 1', N'Senin', CAST('08:00:00' AS TIME(0)));
+    INSERT INTO dbo.Ruangan (nama_ruangan) VALUES (N'Ruang Sidang 1');
 IF NOT EXISTS (SELECT 1 FROM dbo.Ruangan WHERE nama_ruangan = N'Ruang Sidang 2')
-    INSERT INTO dbo.Ruangan (nama_ruangan, hari, jam) VALUES (N'Ruang Sidang 2', N'Selasa', CAST('08:00:00' AS TIME(0)));
+    INSERT INTO dbo.Ruangan (nama_ruangan) VALUES (N'Ruang Sidang 2');
 IF NOT EXISTS (SELECT 1 FROM dbo.Ruangan WHERE nama_ruangan = N'Ruang Sidang Informatika A')
-    INSERT INTO dbo.Ruangan (nama_ruangan, hari, jam) VALUES (N'Ruang Sidang Informatika A', N'Rabu', CAST('08:00:00' AS TIME(0)));
+    INSERT INTO dbo.Ruangan (nama_ruangan) VALUES (N'Ruang Sidang Informatika A');
 
 /* ==========================================================
    3. PEMBIMBING (TABEL 1: Disetujui, TABEL 2: Menunggu)
@@ -242,65 +242,64 @@ IF NOT EXISTS (SELECT 1 FROM dbo.Rekognisi WHERE lokasi_file = N'uploads/dokumen
 DECLARE @ruang1 INT = (SELECT TOP 1 id_ruangan FROM dbo.Ruangan WHERE nama_ruangan = N'Ruang Sidang 1');
 DECLARE @ruang2 INT = (SELECT TOP 1 id_ruangan FROM dbo.Ruangan WHERE nama_ruangan = N'Ruang Sidang 2');
 
+-- Jadwal menempel ke tahap sidang mahasiswa (FK Jadwal -> Status_Sidang): pastikan baris tahap ada
+INSERT INTO dbo.Status_Sidang (nim, jenis_sidang, [status])
+SELECT m.nim, js.jenis_sidang, N'Belum Mengikuti Sidang'
+FROM dbo.Mahasiswa m
+CROSS JOIN (VALUES (N'Sempro'), (N'Sidang TA')) AS js(jenis_sidang)
+WHERE NOT EXISTS (
+    SELECT 1 FROM dbo.Status_Sidang ss
+    WHERE ss.nim = m.nim AND ss.jenis_sidang = js.jenis_sidang
+);
+
+-- id_sesi mengacu ke master dbo.Sesi (Sesi 1 = 08:00-09:00, Sesi 2 = 09:00-10:00, ...)
 -- 6.1 Jadwal Sempro Rafa (M0521088)
 IF NOT EXISTS (SELECT 1 FROM dbo.Jadwal WHERE nim = 'M0521088' AND jenis_sidang = N'Sempro')
-BEGIN
-    INSERT INTO dbo.Jadwal (nim, id_ruangan, jenis_sidang, tanggal, jam_mulai, jam_selesai)
-    VALUES ('M0521088', @ruang1, N'Sempro', '2026-11-20', CAST('08:00:00' AS TIME(0)), CAST('09:00:00' AS TIME(0)));
-END;
+    INSERT INTO dbo.Jadwal (nim, id_ruangan, jenis_sidang, tanggal, id_sesi)
+    VALUES ('M0521088', @ruang1, N'Sempro', '2026-11-20', 1);
 
 DECLARE @j_rafa_sempro INT = (SELECT TOP 1 id_jadwal FROM dbo.Jadwal WHERE nim = 'M0521088' AND jenis_sidang = N'Sempro');
-IF @j_rafa_sempro IS NOT NULL
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM dbo.Menguji WHERE id_jadwal = @j_rafa_sempro AND nip = '198005152005011002')
-        INSERT INTO dbo.Menguji (id_jadwal, nip) VALUES (@j_rafa_sempro, '198005152005011002');
-    IF NOT EXISTS (SELECT 1 FROM dbo.Menguji WHERE id_jadwal = @j_rafa_sempro AND nip = '197501012000011001')
-        INSERT INTO dbo.Menguji (id_jadwal, nip) VALUES (@j_rafa_sempro, '197501012000011001');
-    IF NOT EXISTS (SELECT 1 FROM dbo.Menguji WHERE id_jadwal = @j_rafa_sempro AND nip = '198503122010121003')
-        INSERT INTO dbo.Menguji (id_jadwal, nip) VALUES (@j_rafa_sempro, '198503122010121003');
-    IF NOT EXISTS (SELECT 1 FROM dbo.Menguji WHERE id_jadwal = @j_rafa_sempro AND nip = '198807202014041004')
-        INSERT INTO dbo.Menguji (id_jadwal, nip) VALUES (@j_rafa_sempro, '198807202014041004');
-END;
+INSERT INTO dbo.Menguji (id_jadwal, nip, peran, urutan)
+SELECT @j_rafa_sempro, v.nip,
+       CASE WHEN EXISTS (SELECT 1 FROM dbo.Pembimbing p
+                         WHERE p.nim = 'M0521088' AND p.nip = v.nip AND p.[status] = N'Disetujui')
+            THEN N'Pembimbing' ELSE N'Penguji' END,
+       v.urutan
+FROM (VALUES ('198005152005011002', 1), ('197501012000011001', 2), ('198503122010121003', 3), ('198807202014041004', 4)) AS v(nip, urutan)
+WHERE @j_rafa_sempro IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM dbo.Menguji m WHERE m.id_jadwal = @j_rafa_sempro AND m.nip = v.nip);
 
 -- 6.2 Jadwal Sidang TA Rafa (M0521088)
 IF NOT EXISTS (SELECT 1 FROM dbo.Jadwal WHERE nim = 'M0521088' AND jenis_sidang = N'Sidang TA')
-BEGIN
-    INSERT INTO dbo.Jadwal (nim, id_ruangan, jenis_sidang, tanggal, jam_mulai, jam_selesai)
-    VALUES ('M0521088', @ruang1, N'Sidang TA', '2026-12-08', CAST('09:00:00' AS TIME(0)), CAST('10:00:00' AS TIME(0)));
-END;
+    INSERT INTO dbo.Jadwal (nim, id_ruangan, jenis_sidang, tanggal, id_sesi)
+    VALUES ('M0521088', @ruang1, N'Sidang TA', '2026-12-08', 2);
 
 DECLARE @j_rafa_ta INT = (SELECT TOP 1 id_jadwal FROM dbo.Jadwal WHERE nim = 'M0521088' AND jenis_sidang = N'Sidang TA');
-IF @j_rafa_ta IS NOT NULL
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM dbo.Menguji WHERE id_jadwal = @j_rafa_ta AND nip = '198005152005011002')
-        INSERT INTO dbo.Menguji (id_jadwal, nip) VALUES (@j_rafa_ta, '198005152005011002');
-    IF NOT EXISTS (SELECT 1 FROM dbo.Menguji WHERE id_jadwal = @j_rafa_ta AND nip = '197501012000011001')
-        INSERT INTO dbo.Menguji (id_jadwal, nip) VALUES (@j_rafa_ta, '197501012000011001');
-    IF NOT EXISTS (SELECT 1 FROM dbo.Menguji WHERE id_jadwal = @j_rafa_ta AND nip = '198503122010121003')
-        INSERT INTO dbo.Menguji (id_jadwal, nip) VALUES (@j_rafa_ta, '198503122010121003');
-    IF NOT EXISTS (SELECT 1 FROM dbo.Menguji WHERE id_jadwal = @j_rafa_ta AND nip = '198807202014041004')
-        INSERT INTO dbo.Menguji (id_jadwal, nip) VALUES (@j_rafa_ta, '198807202014041004');
-END;
+INSERT INTO dbo.Menguji (id_jadwal, nip, peran, urutan)
+SELECT @j_rafa_ta, v.nip,
+       CASE WHEN EXISTS (SELECT 1 FROM dbo.Pembimbing p
+                         WHERE p.nim = 'M0521088' AND p.nip = v.nip AND p.[status] = N'Disetujui')
+            THEN N'Pembimbing' ELSE N'Penguji' END,
+       v.urutan
+FROM (VALUES ('198005152005011002', 1), ('197501012000011001', 2), ('198503122010121003', 3), ('198807202014041004', 4)) AS v(nip, urutan)
+WHERE @j_rafa_ta IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM dbo.Menguji m WHERE m.id_jadwal = @j_rafa_ta AND m.nip = v.nip);
 
 -- 6.3 Jadwal Sempro Sabiq (L0225036)
 IF NOT EXISTS (SELECT 1 FROM dbo.Jadwal WHERE nim = 'L0225036' AND jenis_sidang = N'Sempro')
-BEGIN
-    INSERT INTO dbo.Jadwal (nim, id_ruangan, jenis_sidang, tanggal, jam_mulai, jam_selesai)
-    VALUES ('L0225036', @ruang2, N'Sempro', '2026-12-09', CAST('10:00:00' AS TIME(0)), CAST('11:00:00' AS TIME(0)));
-END;
+    INSERT INTO dbo.Jadwal (nim, id_ruangan, jenis_sidang, tanggal, id_sesi)
+    VALUES ('L0225036', @ruang2, N'Sempro', '2026-12-09', 3);
 
 DECLARE @j_sabiq_sempro INT = (SELECT TOP 1 id_jadwal FROM dbo.Jadwal WHERE nim = 'L0225036' AND jenis_sidang = N'Sempro');
-IF @j_sabiq_sempro IS NOT NULL
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM dbo.Menguji WHERE id_jadwal = @j_sabiq_sempro AND nip = '198005152005011002')
-        INSERT INTO dbo.Menguji (id_jadwal, nip) VALUES (@j_sabiq_sempro, '198005152005011002');
-    IF NOT EXISTS (SELECT 1 FROM dbo.Menguji WHERE id_jadwal = @j_sabiq_sempro AND nip = '197501012000011001')
-        INSERT INTO dbo.Menguji (id_jadwal, nip) VALUES (@j_sabiq_sempro, '197501012000011001');
-    IF NOT EXISTS (SELECT 1 FROM dbo.Menguji WHERE id_jadwal = @j_sabiq_sempro AND nip = '198503122010121003')
-        INSERT INTO dbo.Menguji (id_jadwal, nip) VALUES (@j_sabiq_sempro, '198503122010121003');
-    IF NOT EXISTS (SELECT 1 FROM dbo.Menguji WHERE id_jadwal = @j_sabiq_sempro AND nip = '198807202014041004')
-        INSERT INTO dbo.Menguji (id_jadwal, nip) VALUES (@j_sabiq_sempro, '198807202014041004');
-END;
+INSERT INTO dbo.Menguji (id_jadwal, nip, peran, urutan)
+SELECT @j_sabiq_sempro, v.nip,
+       CASE WHEN EXISTS (SELECT 1 FROM dbo.Pembimbing p
+                         WHERE p.nim = 'L0225036' AND p.nip = v.nip AND p.[status] = N'Disetujui')
+            THEN N'Pembimbing' ELSE N'Penguji' END,
+       v.urutan
+FROM (VALUES ('198005152005011002', 1), ('197501012000011001', 2), ('198503122010121003', 3), ('198807202014041004', 4)) AS v(nip, urutan)
+WHERE @j_sabiq_sempro IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM dbo.Menguji m WHERE m.id_jadwal = @j_sabiq_sempro AND m.nip = v.nip);
 
 /* ==========================================================
    7. JADWAL KOSONG DOSEN & SESI (UNTUK GENERATE JADWAL OTOMATIS)
@@ -314,8 +313,8 @@ VALUES ('198005152005011002'), ('197501012000011001'), ('198503122010121003'), (
 DECLARE @tgl_list TABLE (tgl DATE);
 INSERT INTO @tgl_list (tgl) VALUES ('2026-12-10'), ('2026-12-11');
 
-INSERT INTO dbo.Jadwal_Kosong_Dosen (nip, hari_tanggal, id_jadwal)
-SELECT d.nip, t.tgl, NULL
+INSERT INTO dbo.Jadwal_Kosong_Dosen (nip, hari_tanggal)
+SELECT d.nip, t.tgl
 FROM @dosen_nips d
 CROSS JOIN @tgl_list t
 WHERE NOT EXISTS (
@@ -323,20 +322,15 @@ WHERE NOT EXISTS (
     WHERE jkd.nip = d.nip AND jkd.hari_tanggal = t.tgl
 );
 
-INSERT INTO dbo.Jadwal_Kosong_Sesi (id_jadwal_kosong, sesi_jam)
-SELECT jkd.id_jadwal_kosong, s.sesi_jam
+INSERT INTO dbo.Jadwal_Kosong_Sesi (id_jadwal_kosong, id_sesi)
+SELECT jkd.id_jadwal_kosong, s.id_sesi
 FROM dbo.Jadwal_Kosong_Dosen jkd
-CROSS JOIN (
-    VALUES
-        (N'Sesi 1 (08:00-09:00)'),
-        (N'Sesi 2 (09:00-10:00)'),
-        (N'Sesi 3 (10:00-11:00)'),
-        (N'Sesi 4 (11:00-12:00)')
-) AS s(sesi_jam)
+CROSS JOIN dbo.Sesi s
 WHERE jkd.hari_tanggal IN ('2026-12-10', '2026-12-11')
+  AND s.id_sesi BETWEEN 1 AND 4
   AND NOT EXISTS (
       SELECT 1 FROM dbo.Jadwal_Kosong_Sesi jks
-      WHERE jks.id_jadwal_kosong = jkd.id_jadwal_kosong AND jks.sesi_jam = s.sesi_jam
+      WHERE jks.id_jadwal_kosong = jkd.id_jadwal_kosong AND jks.id_sesi = s.id_sesi
   );
 
 /* ==========================================================
@@ -441,8 +435,9 @@ IF NOT EXISTS (SELECT 1 FROM dbo.Pesan WHERE header = N'Penjadwalan Sempro Seles
 IF @j_sabiq_sempro IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM dbo.Reschedule WHERE id_jadwal = @j_sabiq_sempro AND nip = '197501012000011001')
 BEGIN
-    INSERT INTO dbo.Reschedule (nip, id_jadwal, alasan, tanggal, jam)
-    VALUES ('197501012000011001', @j_sabiq_sempro, N'Bentrok dengan rapat akreditasi fakultas, mohon penyesuaian ke sesi siang.', '2026-12-09', CAST('13:00:00' AS TIME(0)));
+    INSERT INTO dbo.Reschedule (nip, id_jadwal, alasan, tanggal, id_sesi)
+    VALUES ('197501012000011001', @j_sabiq_sempro, N'Bentrok dengan rapat akreditasi fakultas, mohon penyesuaian ke sesi siang.', '2026-12-09',
+            (SELECT id_sesi FROM dbo.Sesi WHERE jam_mulai = '13:00'));
 END;
 
 IF NOT EXISTS (SELECT 1 FROM dbo.Log_audit WHERE jenis_aksi = 'DOKUMEN_PENDAFTARAN_APPROVED' AND id_target = 'M0521088')

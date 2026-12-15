@@ -3,6 +3,26 @@
  */
 const constraintRepo = require('../repositories/constraint.repository');
 const authRepository = require('../repositories/auth.repository');
+const sesiRepository = require('../repositories/sesi.repository');
+
+/** Saring sesiIds agar hanya berisi id yang ada di master dbo.Sesi. */
+async function saringSesiValid(sesiIds) {
+  if (!Array.isArray(sesiIds) || sesiIds.length === 0) return [];
+  const valid = new Set((await sesiRepository.getSesiList()).map((s) => s.id_sesi));
+  return [...new Set(sesiIds.map(Number))].filter((id) => valid.has(id));
+}
+
+/** Pelanggaran UQ_JKD_nip_tanggal (SQL Server 2627/2601) -> 409 yang mudah dibaca. */
+function petakanErrorDuplikat(err) {
+  if (err && (err.number === 2627 || err.number === 2601)) {
+    const e = new Error('Dosen ini sudah memiliki constraint pada tanggal tersebut. Ubah baris yang sudah ada.');
+    e.statusCode = 409;
+    e.errorCode = 'ERR-CONSTRAINT-DUPLIKAT';
+    e.isOperational = true;
+    return e;
+  }
+  return err;
+}
 
 /**
  * Simpan constraint jadwal kosong dosen
@@ -30,8 +50,8 @@ async function simpanConstraint(data, userEmail = 'system', ip = '127.0.0.1') {
     data.sesiIds = [];
   }
 
-  // Filter sesiIds yang valid (1-9)
-  data.sesiIds = data.sesiIds.filter(id => Number.isInteger(id) && id >= 1 && id <= 9);
+  // Hanya sesi yang terdaftar di master dbo.Sesi
+  data.sesiIds = await saringSesiValid(data.sesiIds);
 
   // Jika status diblokir dan blokirSeharian, kosongkan sesiIds
   if (data.statusKetersediaan === 'diblokir' && data.blokirSeharian) {
@@ -139,13 +159,25 @@ async function updateConstraint(idJadwalKosong, data, userEmail = 'system', ip =
     data.sesiIds = [];
   }
 
-  data.sesiIds = data.sesiIds.filter(id => Number.isInteger(id) && id >= 1 && id <= 9);
+  data.sesiIds = await saringSesiValid(data.sesiIds);
 
   // Update di database
-  const result = await constraintRepo.updateConstraint(Number(idJadwalKosong), {
-    tanggal: data.tanggal,
-    sesiIds: data.sesiIds,
-  });
+  const result = await constraintRepo
+    .updateConstraint(Number(idJadwalKosong), {
+      tanggal: data.tanggal,
+      sesiIds: data.sesiIds,
+    })
+    .catch((err) => {
+      throw petakanErrorDuplikat(err);
+    });
+
+  if (result === null) {
+    const err = new Error('Constraint jadwal dosen tidak ditemukan');
+    err.statusCode = 404;
+    err.errorCode = 'ERR-DAT-01';
+    err.isOperational = true;
+    throw err;
+  }
 
   // Log audit
   await authRepository.logAudit(

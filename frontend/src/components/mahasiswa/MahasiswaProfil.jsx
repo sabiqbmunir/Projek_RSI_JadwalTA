@@ -30,6 +30,27 @@ const STATUS_META = {
     description:
       "Dinyatakan tidak lulus Seminar Proposal oleh Admin pada daftar nilai.",
   },
+  "Sedang Mengikuti Semhas": {
+    badgeClass: "border-sky-200 bg-sky-100 text-sky-800",
+    cardClass: "border-sky-200 bg-sky-50/60",
+    icon: PlayCircle,
+    description:
+      "Berkas pendaftaran & Turnitin Semhas telah disetujui Admin.",
+  },
+  "Lulus Semhas": {
+    badgeClass: "border-emerald-200 bg-emerald-100 text-emerald-800",
+    cardClass: "border-emerald-200 bg-emerald-50/60",
+    icon: CheckCircle2,
+    description:
+      "Dinyatakan lulus Seminar Hasil oleh Admin pada daftar nilai.",
+  },
+  "Tidak Lulus Semhas": {
+    badgeClass: "border-rose-200 bg-rose-100 text-rose-800",
+    cardClass: "border-rose-200 bg-rose-50/60",
+    icon: XCircle,
+    description:
+      "Dinyatakan tidak lulus Seminar Hasil oleh Admin pada daftar nilai.",
+  },
   "Sedang Mengikuti Sidang Akhir": {
     badgeClass: "border-sky-200 bg-sky-100 text-sky-800",
     cardClass: "border-sky-200 bg-sky-50/60",
@@ -102,9 +123,11 @@ export default function MahasiswaProfil({ currentUser, onRefreshProfile }) {
     angkatan: currentUser?.tahun_masuk || "2025",
     judul: currentUser?.judul || "Belum ada judul penelitian/skripsi yang diajukan.",
     statusSempro: currentUser?.status_sempro || "Belum Mengikuti Sidang",
+    statusSemhas: currentUser?.status_semhas || "Belum Mengikuti Sidang",
     statusSidangTA: currentUser?.status_sidang_ta || "Belum Mengikuti Sidang",
     statusSekarang: currentUser?.status_sekarang || "Belum Mengikuti Sidang",
     berkasSempro: currentUser?.status_berkas_sempro || null,
+    berkasSemhas: currentUser?.status_berkas_semhas || null,
     berkasSidangTA: currentUser?.status_berkas_sidang_ta || null,
   };
 
@@ -128,7 +151,12 @@ export default function MahasiswaProfil({ currentUser, onRefreshProfile }) {
       berkas: formatBerkasLabel(m.berkasSempro),
     },
     {
-      title: "Tahap 2 — Sidang Akhir (Sidang TA)",
+      title: "Tahap 2 — Seminar Hasil (Semhas)",
+      status: m.statusSemhas,
+      berkas: formatBerkasLabel(m.berkasSemhas),
+    },
+    {
+      title: "Tahap 3 — Sidang Akhir (Sidang TA)",
       status: m.statusSidangTA,
       berkas: formatBerkasLabel(m.berkasSidangTA),
     },
@@ -139,19 +167,19 @@ export default function MahasiswaProfil({ currentUser, onRefreshProfile }) {
       <h1 className="text-4xl font-extrabold leading-[1.15] tracking-tight text-white sm:text-[40px]">
         Selamat Datang di
         <br />
-        <span className="text-[#fdd03b]">Penjadwalan TA UNS</span>
+        <span className="text-amber-300">Penjadwalan TA UNS</span>
       </h1>
 
       <div className="mt-8 rounded-[32px] bg-white p-6 shadow-sm sm:p-8">
         {/* Identitas Mahasiswa */}
         <div className="flex flex-col justify-between gap-4 border-b border-slate-100 pb-8 sm:flex-row sm:items-center">
           <div className="flex items-center gap-5">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-[#0a87d3] text-3xl font-bold text-white shadow-sm">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl brand-gradient text-3xl font-bold text-white shadow-sm">
               {initial}
             </div>
             <div>
               <h2 className="text-2xl font-bold tracking-tight text-slate-900">{m.nama}</h2>
-              <p className="text-[15px] text-[#8a9bb0]">{m.email}</p>
+              <p className="text-[15px] text-slate-500">{m.email}</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <span className="inline-block rounded-md bg-sky-100 px-3 py-1 text-xs font-semibold text-sky-700">
                   Peran: {m.peran}
@@ -202,7 +230,7 @@ export default function MahasiswaProfil({ currentUser, onRefreshProfile }) {
         {/* Rincian Status Per Tahap */}
         <div className="mt-6 border-t border-slate-100 pt-6">
           <p className="info-label mb-3">Rincian Status Per Tahap Sidang</p>
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-3">
             {stages.map((stage) => {
               const meta = getStatusMeta(stage.status);
               return (

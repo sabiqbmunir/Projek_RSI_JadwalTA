@@ -5,9 +5,12 @@ const { ambilDataSheet, hitungRuangKosong } = require('../utils/googleSheets');
 const ruangKosongRepo = require('../repositories/ruangKosong.repository');
 const authRepository = require('../repositories/auth.repository');
 
-// Config dari environment atau hardcode
-const SPREADSHEET_ID = process.env.GOOGLE_SHEET_ID || '1EYSnoXx4qwEs-g5_nrS-SFaGSYZY0e0I';
-const SHEET_RANGE = process.env.GOOGLE_SHEET_RANGE || 'Sheet1'; // Sesuaikan dengan nama sheet
+// Config dari environment atau default.
+// Default = spreadsheet Google Sheets asli "Jadwal Mahasiswa Sains Data 2026 Ganjil" (sama dengan tombol
+// "Buka Google Sheets" di frontend), tab '2026Ganjil'. ID lama (1EYSnoXx...) adalah file Excel (.xlsx) di
+// Drive sehingga ditolak Sheets API ("The document must not be an Office file").
+const SPREADSHEET_ID = process.env.GOOGLE_SHEET_ID || '1JEyZgtZVGgUaonEHGRR4MjQqnP0f9r5T-ogzdz76w4w';
+const SHEET_RANGE = process.env.GOOGLE_SHEET_RANGE || '2026Ganjil'; // nama tab berisi tabel Hari | Sesi | ruangan
 
 /**
  * Sync jadwal kosong ruangan dari Google Sheets ke database

@@ -5,7 +5,6 @@ import {
   Check,
   Clock,
   Loader2,
-  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -15,18 +14,8 @@ import {
   X,
 } from "lucide-react";
 import { authApi } from "../../api/auth.js";
+import { useSesiList } from "../../hooks/useSesiList.js";
 
-const SESI_OPTIONS = [
-  { id: 1, label: "Sesi 1", time: "08:00-09:00" },
-  { id: 2, label: "Sesi 2", time: "09:00-10:00" },
-  { id: 3, label: "Sesi 3", time: "10:00-11:00" },
-  { id: 4, label: "Sesi 4", time: "11:00-12:00" },
-  { id: 5, label: "Sesi 5", time: "12:00-13:00" },
-  { id: 6, label: "Sesi 6", time: "13:00-14:00" },
-  { id: 7, label: "Sesi 7", time: "14:00-15:00" },
-  { id: 8, label: "Sesi 8", time: "15:00-16:00" },
-  { id: 9, label: "Sesi 9", time: "16:00-17:00" },
-];
 
 const TAHAP_OPTIONS = [
   { id: "sempro", label: "Jadwal TA (Sempro)" },
@@ -54,7 +43,7 @@ const EMPTY_FORM = {
 };
 
 const inputClass =
-  "w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-medium text-slate-900 outline-none transition-colors focus:border-[#0ea5e9] focus:ring-4 focus:ring-sky-500/10";
+  "w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-medium text-slate-900 outline-none transition-colors focus:border-brand-500 focus:ring-4 focus:ring-sky-500/10";
 
 function formatTanggalIndonesia(isoDate) {
   if (!isoDate) return "-";
@@ -81,6 +70,12 @@ export default function AdminConstraintDosenViewIntegrated({
     [dosenList]
   );
 
+  // Jam tiap sesi diambil dari master dbo.Sesi (sama dengan yang dipakai generate jadwal)
+  const { sesiList } = useSesiList();
+  const SESI_OPTIONS = useMemo(
+    () => sesiList.map((s) => ({ id: s.id_sesi, label: s.nama_sesi, time: `${s.jam_mulai}-${s.jam_selesai}` })),
+    [sesiList]
+  );
   const [constraints, setConstraints] = useState([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -203,21 +198,6 @@ export default function AdminConstraintDosenViewIntegrated({
     }
   };
 
-  const handleStartEdit = (item) => {
-    setEditingId(item.id_jadwal_kosong);
-    setFormError("");
-    setForm({
-      nip: item.nip,
-      tahap: "keduanya",
-      statusKetersediaan: "tersedia",
-      tanggal: item.tanggal,
-      sesiIds: item.sesiIds || [],
-      blokirSeharian: false,
-      maksSesiPerHari: 3,
-      catatan: "",
-    });
-  };
-
   const handleDelete = async (item) => {
     if (!window.confirm(`Hapus constraint ${item.nama_dosen} tanggal ${item.tanggal}?`)) {
       return;
@@ -316,7 +296,7 @@ export default function AdminConstraintDosenViewIntegrated({
       <section className="card-shadow rounded-2xl border border-slate-200/90 bg-white p-6 shadow-xs">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
           <div className="flex items-center gap-2.5">
-            <div className="grid h-9 w-9 place-items-center rounded-xl bg-sky-50 text-[#0ea5e9]">
+            <div className="grid h-9 w-9 place-items-center rounded-xl bg-sky-50 text-brand-600">
               <SlidersHorizontal size={18} />
             </div>
             <div>
@@ -425,7 +405,7 @@ export default function AdminConstraintDosenViewIntegrated({
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Clock size={15} className="text-[#0ea5e9]" />
+                <Clock size={15} className="text-brand-600" />
                 <span className="text-xs font-bold text-slate-800">
                   Pilih Sesi Jam Tersedia (Jadwal Kosong Dosen)
                 </span>
@@ -473,7 +453,7 @@ export default function AdminConstraintDosenViewIntegrated({
                     onClick={() => toggleSesi(sesi.id)}
                     className={`rounded-xl border px-3 py-2 text-left transition-colors ${
                       selected
-                        ? "border-[#0ea5e9] bg-[#0ea5e9] text-white shadow-xs"
+                        ? "border-brand-500 brand-gradient text-white shadow-xs"
                         : "border-slate-200 bg-white text-slate-700 hover:border-sky-300 hover:bg-sky-50/40"
                     }`}
                   >
@@ -510,7 +490,7 @@ export default function AdminConstraintDosenViewIntegrated({
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex h-[40px] items-center justify-center gap-2 rounded-xl bg-[#0ea5e9] px-5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600 disabled:opacity-50"
+              className="inline-flex h-[40px] items-center justify-center gap-2 rounded-xl brand-gradient px-5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600 disabled:opacity-50"
             >
               {saving ? (
                 <Loader2 size={15} className="animate-spin" />
@@ -553,7 +533,7 @@ export default function AdminConstraintDosenViewIntegrated({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari dosen / NIP..."
-                className="w-48 rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs text-slate-800 outline-none focus:border-[#0ea5e9] focus:bg-white"
+                className="w-48 rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs text-slate-800 outline-none focus:border-brand-500 focus:bg-white"
               />
             </div>
           </div>
@@ -562,7 +542,7 @@ export default function AdminConstraintDosenViewIntegrated({
         <div className="overflow-x-auto">
           {loading ? (
             <div className="flex items-center justify-center py-12">
-              <Loader2 size={32} className="animate-spin text-[#0ea5e9]" />
+              <Loader2 size={32} className="animate-spin text-brand-600" />
             </div>
           ) : (
             <table className="w-full min-w-[880px] text-left text-xs">
@@ -624,14 +604,6 @@ export default function AdminConstraintDosenViewIntegrated({
 
                         <td className="px-6 py-4 align-top text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleStartEdit(item)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 font-semibold text-sky-700 transition-colors hover:bg-sky-100"
-                            >
-                              <Pencil size={12} />
-                              <span>Edit</span>
-                            </button>
                             <button
                               type="button"
                               onClick={() => handleDelete(item)}

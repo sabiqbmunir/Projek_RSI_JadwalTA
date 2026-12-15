@@ -12,7 +12,8 @@ class TopikSkripsiController {
                 page: req.query.page,
                 per_page: req.query.per_page,
                 search: req.query.search,
-                nip: req.user?.nip || null,  // NIP dosen dari JWT token
+                // Dosen (Admin) dibatasi ke mahasiswa bimbingannya; Admin Divisi TA (SuperAdmin) melihat semua
+                nip: req.user?.role === 'Admin' ? req.user?.nip || null : null,
                 role: req.user?.role || null  // Role user dari JWT token
             };
 
@@ -40,7 +41,7 @@ class TopikSkripsiController {
             const { nim } = req.params;
             const { topik } = req.body;
 
-            if (!topik || topik.trim() === '') {
+            if (typeof topik !== 'string' || topik.trim() === '') {
                 return res.status(400).json({
                     status: 'error',
                     data: null,
@@ -50,7 +51,7 @@ class TopikSkripsiController {
                 });
             }
 
-            const result = await topikSkripsiService.updateTopikSkripsi(nim, topik.trim());
+            const result = await topikSkripsiService.updateTopikSkripsi(nim, topik.trim(), req.user);
 
             const message = result.action === 'updated'
                 ? 'Topik kepakaran berhasil diperbarui'

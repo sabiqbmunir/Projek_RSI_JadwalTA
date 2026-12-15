@@ -1,6 +1,7 @@
 const { getPool, getSql } = require('../config/database');
 const { deleteStoredFileIfExists } = require('../utils/fileStorage');
 const { PENDAFTARAN_TABLE_MAP, resolvePendaftaranTables } = require('../utils/berkasTables');
+const { STATUS_SIDANG, PROGRESS_STATUS_BY_JENIS, isFinalStatus } = require('../utils/statusSidang');
 
 const REKOGNISI_STATUS_SPEC = {
     table: 'dbo.Rekognisi',
@@ -86,6 +87,7 @@ class DokumenRepository {
         const res = await req.query(`
             SELECT
                 (SELECT COUNT(*) FROM dbo.Dokumen_Pendaftaran_Sempro WHERE lokasi_file = @lokasi_file) +
+                (SELECT COUNT(*) FROM dbo.Dokumen_Pendaftaran_Semhas WHERE lokasi_file = @lokasi_file) +
                 (SELECT COUNT(*) FROM dbo.Dokumen_Pendaftaran_SidangTA WHERE lokasi_file = @lokasi_file) +
                 (SELECT COUNT(*) FROM dbo.Rekognisi WHERE lokasi_file = @lokasi_file) AS ref_count
         `);
@@ -613,15 +615,16 @@ class DokumenRepository {
             delReq.input('id_dokumen', sql.Int, idDokumen);
             await delReq.query(`DELETE FROM ${tables.dokumenTable} WHERE id_dokumen = @id_dokumen`);
 
-            let physicalDeleted = false;
-            if (refCount <= 1) {
-                physicalDeleted = await deleteStoredFileIfExists(record.lokasi_file);
-            }
-
             await this._syncBerkasParentStatus(transaction, tables.jenisSidang, record.id_berkas);
 
             await transaction.commit();
             txStarted = false;
+
+            // Hapus file fisik SETELAH commit berhasil, agar file tidak hilang bila transaksi di-rollback.
+            let physicalDeleted = false;
+            if (refCount <= 1) {
+                physicalDeleted = await deleteStoredFileIfExists(record.lokasi_file).catch(() => false);
+            }
 
             return {
                 outcome: 'SUCCESS',
@@ -680,13 +683,14 @@ class DokumenRepository {
             delReq.input('id_rekognisi', sql.Int, idRekognisi);
             await delReq.query(`DELETE FROM Rekognisi WHERE id_rekognisi = @id_rekognisi`);
 
-            let physicalDeleted = false;
-            if (refCount <= 1) {
-                physicalDeleted = await deleteStoredFileIfExists(record.lokasi_file);
-            }
-
             await transaction.commit();
             txStarted = false;
+
+            // Hapus file fisik SETELAH commit berhasil
+            let physicalDeleted = false;
+            if (refCount <= 1) {
+                physicalDeleted = await deleteStoredFileIfExists(record.lokasi_file).catch(() => false);
+            }
 
             return {
                 outcome: 'SUCCESS',
@@ -761,16 +765,16 @@ class DokumenRepository {
 
     /**
      * Menyinkronkan status di tabel Status_Sidang mengikuti status berkas pendaftaran per jenis sidang:
-     * - 'approve' -> 'Sedang Mengikuti Sempro' / 'Sedang Mengikuti Sidang Akhir'
-     * - selain 'approve' ('reject' / pending / Diproses) -> 'Belum Mengikuti Sidang'
+     * - berkas 'approve' (Berkas Pendaftaran + Turnitin approve) -> 'Sedang Mengikuti Sempro' / 'Sedang Mengikuti Sidang Akhir'
+     * - selain itu (belum upload / belum lengkap / reject / Diproses) -> 'Belum Mengikuti Sidang'
      * Catatan: Tidak menimpa status final ('Lulus ...' / 'Tidak Lulus ...') yang sudah diputuskan SuperAdmin.
      */
     async _syncStatusSidangFromBerkas(transaction, nim, jenisSidang, berkasStatus) {
         const sql = getSql();
         const isApproved = String(berkasStatus || '').trim().toLowerCase() === 'approve';
         const targetProgressStatus = isApproved
-            ? (jenisSidang === 'Sempro' ? 'Sedang Mengikuti Sempro' : 'Sedang Mengikuti Sidang Akhir')
-            : 'Belum Mengikuti Sidang';
+            ? PROGRESS_STATUS_BY_JENIS[jenisSidang]
+            : STATUS_SIDANG.BELUM;
 
         const curReq = new sql.Request(transaction);
         curReq.input('nim', sql.VarChar(15), nim);
@@ -794,7 +798,10 @@ class DokumenRepository {
         }
 
         const currentStatus = String(curRes.recordset[0].status || '');
-        if (currentStatus.startsWith('Lulus ') || currentStatus.startsWith('Tidak Lulus ')) {
+        if (isFinalStatus(currentStatus)) {
+            return currentStatus;
+        }
+        if (currentStatus === targetProgressStatus) {
             return currentStatus;
         }
 
@@ -823,7 +830,9 @@ class DokumenRepository {
                 idCol: 'id_dokumen',
                 statusType: 'NVarChar',
                 statusLen: 30,
-                selectCols: DOKUMEN_SELECT_COLS + ', tanggal_upload',
+                // tanggal_status_update wajib ikut diambil: tanpa kolom ini pengecekan
+                // "sudah direview" di bawah tidak pernah berjalan untuk dokumen pendaftaran.
+                selectCols: DOKUMEN_SELECT_COLS + ', tanggal_upload, tanggal_status_update',
                 outCols: DOKUMEN_OUT_COLS + ', INSERTED.tanggal_status_update'
             }
             : {

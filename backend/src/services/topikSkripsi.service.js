@@ -61,7 +61,7 @@ class TopikSkripsiService {
      * Update atau insert topik kepakaran mahasiswa.
      * Hanya dosen yang bisa melakukan ini dari dashboard.
      */
-    async updateTopikSkripsi(nim, topik) {
+    async updateTopikSkripsi(nim, topik, actor = null) {
         // Validasi topik harus dari daftar yang diperbolehkan
         if (!ALLOWED_KEPAKARAN.includes(topik)) {
             throw new AppError(
@@ -76,7 +76,22 @@ class TopikSkripsiService {
             throw new AppError('NIM mahasiswa tidak boleh kosong', 400, 'ERR-TOPIK-02');
         }
 
-        const result = await topikSkripsiRepository.upsertTopikSkripsi(nim, topik);
+        const cleanNim = nim.trim();
+        if (!(await topikSkripsiRepository.mahasiswaExists(cleanNim))) {
+            throw new AppError('Data mahasiswa tidak ditemukan', 404, 'ERR-DAT-01');
+        }
+
+        // Dosen hanya boleh mengubah topik mahasiswa bimbingannya sendiri
+        const actorNip = actor?.role === 'Admin' && actor?.nip ? String(actor.nip).trim() : '';
+        if (actorNip && !(await topikSkripsiRepository.isPembimbingDisetujui(actorNip, cleanNim))) {
+            throw new AppError(
+                'Anda hanya dapat mengubah topik kepakaran mahasiswa bimbingan Anda sendiri',
+                403,
+                'ERR-AUTH-03'
+            );
+        }
+
+        const result = await topikSkripsiRepository.upsertTopikSkripsi(cleanNim, topik);
         return result;
     }
 

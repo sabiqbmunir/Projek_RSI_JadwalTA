@@ -55,7 +55,21 @@ async function ambilDataSheet(spreadsheetId, range = 'Sheet1') {
     return response.data.values || [];
   } catch (error) {
     console.error('Error mengambil data dari Google Sheets:', error.message);
-    throw new Error(`Gagal mengambil data dari Google Sheets: ${error.message}`);
+    const msg = String(error.message || '');
+    if (/must not be an Office file/i.test(msg)) {
+      throw new Error(
+        'Gagal mengambil data dari Google Sheets: file yang dipakai adalah file Excel (.xlsx) di Google Drive, ' +
+        'bukan Google Sheets. Buka file tersebut lalu pilih File > Simpan sebagai Google Spreadsheet, ' +
+        'kemudian isi GOOGLE_SHEET_ID di backend/.env dengan ID spreadsheet hasil konversi.'
+      );
+    }
+    if (/Unable to parse range/i.test(msg)) {
+      throw new Error(
+        `Gagal mengambil data dari Google Sheets: tab "${range}" tidak ditemukan. ` +
+        'Sesuaikan GOOGLE_SHEET_RANGE di backend/.env dengan nama tab yang berisi jadwal ruangan.'
+      );
+    }
+    throw new Error(`Gagal mengambil data dari Google Sheets: ${msg}`);
   }
 }
 

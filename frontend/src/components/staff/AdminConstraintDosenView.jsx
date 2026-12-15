@@ -103,7 +103,7 @@ const EMPTY_FORM = {
 };
 
 const inputClass =
-  "w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-medium text-slate-900 outline-none transition-colors focus:border-[#0ea5e9] focus:ring-4 focus:ring-sky-500/10";
+  "w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-medium text-slate-900 outline-none transition-colors focus:border-brand-500 focus:ring-4 focus:ring-sky-500/10";
 
 function formatTanggalIndonesia(isoDate) {
   if (!isoDate) return "-";
@@ -322,7 +322,7 @@ export default function AdminConstraintDosenView({
       <section className="card-shadow rounded-2xl border border-slate-200/90 bg-white p-6 shadow-xs">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
           <div className="flex items-center gap-2.5">
-            <div className="grid h-9 w-9 place-items-center rounded-xl bg-sky-50 text-[#0ea5e9]">
+            <div className="grid h-9 w-9 place-items-center rounded-xl bg-sky-50 text-brand-600">
               <SlidersHorizontal size={18} />
             </div>
             <div>
@@ -440,7 +440,7 @@ export default function AdminConstraintDosenView({
                       onClick={() => setForm((prev) => ({ ...prev, tahap: opt.id }))}
                       className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors ${
                         active
-                          ? "bg-[#0ea5e9] text-white shadow-xs"
+                          ? "brand-gradient text-white shadow-xs"
                           : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
                       }`}
                     >
@@ -498,7 +498,7 @@ export default function AdminConstraintDosenView({
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Clock size={15} className="text-[#0ea5e9]" />
+                <Clock size={15} className="text-brand-600" />
                 <span className="text-xs font-bold text-slate-800">
                   {isBlocked
                     ? "Pilih Sesi yang Diblokir"
@@ -567,7 +567,7 @@ export default function AdminConstraintDosenView({
                   const selected = form.sesiIds.includes(sesi.id);
                   const activeCls = isBlocked
                     ? "border-rose-500 bg-rose-600 text-white shadow-xs"
-                    : "border-[#0ea5e9] bg-[#0ea5e9] text-white shadow-xs";
+                    : "border-brand-500 brand-gradient text-white shadow-xs";
                   return (
                     <button
                       key={sesi.id}
@@ -612,7 +612,7 @@ export default function AdminConstraintDosenView({
 
             <button
               type="submit"
-              className="inline-flex h-[40px] items-center justify-center gap-2 rounded-xl bg-[#0ea5e9] px-5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600"
+              className="inline-flex h-[40px] items-center justify-center gap-2 rounded-xl brand-gradient px-5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600"
             >
               <Plus size={15} />
               <span>{editingId ? "Simpan Perubahan Constraint" : "Tambah Constraint"}</span>
@@ -651,14 +651,14 @@ export default function AdminConstraintDosenView({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari dosen / NIP..."
-                className="w-48 rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs text-slate-800 outline-none focus:border-[#0ea5e9] focus:bg-white"
+                className="w-48 rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs text-slate-800 outline-none focus:border-brand-500 focus:bg-white"
               />
             </div>
 
             <select
               value={filterTahap}
               onChange={(e) => setFilterTahap(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-[#0ea5e9]"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-brand-500"
             >
               <option value="all">Semua Tahap</option>
               {TAHAP_OPTIONS.map((t) => (
@@ -671,7 +671,7 @@ export default function AdminConstraintDosenView({
             <select
               value={filterStatus}
               onChange={(e) => setFilterStatus(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-[#0ea5e9]"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-brand-500"
             >
               <option value="all">Semua Status</option>
               <option value="tersedia">Tersedia</option>

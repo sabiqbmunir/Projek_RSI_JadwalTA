@@ -29,28 +29,27 @@ async function verifySync() {
     // 2. Cek total sesi
     console.log('2️⃣  Memerikkan total sesi...');
     const sesiResult = await pool.request().query(`
-      SELECT COUNT(*) AS total 
-      FROM dbo.Jadwal_Kosong_Ruangan_Sesi
+      SELECT COUNT(DISTINCT CONCAT(id_ruangan, '|', hari)) AS total
+      FROM dbo.Jadwal_Kosong_Ruangan
     `);
     const totalSesi = sesiResult.recordset[0].total;
-    console.log(`   ✓ Total sesi: ${totalSesi} row\n`);
+    console.log(`   ✓ Total kombinasi ruangan+hari: ${totalSesi}\n`);
 
     // 3. Cek distribusi per ruangan
     console.log('3️⃣  Distribusi slot per ruangan:');
     const distribusiResult = await pool.request().query(`
       SELECT 
         r.nama_ruangan,
-        COUNT(DISTINCT kr.id_jadwal_kosong_ruangan) AS total_slot,
-        COUNT(s.id_sesi_ruangan) AS total_sesi
+        COUNT(DISTINCT kr.hari) AS total_slot,
+        COUNT(kr.id_jadwal_kosong_ruangan) AS total_sesi
       FROM dbo.Ruangan r
       LEFT JOIN dbo.Jadwal_Kosong_Ruangan kr ON kr.id_ruangan = r.id_ruangan
-      LEFT JOIN dbo.Jadwal_Kosong_Ruangan_Sesi s ON s.id_jadwal_kosong_ruangan = kr.id_jadwal_kosong_ruangan
       GROUP BY r.id_ruangan, r.nama_ruangan
       ORDER BY total_sesi DESC, r.nama_ruangan
     `);
 
     console.log('   ┌─────────────────────────────────┬──────────┬────────────┐');
-    console.log('   │ Nama Ruangan                    │ Slot     │ Sesi       │');
+    console.log('   │ Nama Ruangan                    │ Hari     │ Blok jam   │');
     console.log('   ├─────────────────────────────────┼──────────┼────────────┤');
     
     distribusiResult.recordset.forEach(row => {
@@ -67,13 +66,12 @@ async function verifySync() {
     const sampleResult = await pool.request().query(`
       SELECT TOP 5
         r.nama_ruangan,
-        kr.hari_tanggal,
-        s.sesi_jam,
+        kr.hari,
+        CONVERT(VARCHAR(5), kr.jam_mulai, 108) + '-' + CONVERT(VARCHAR(5), kr.jam_selesai, 108) AS jam,
         kr.keterangan
       FROM dbo.Jadwal_Kosong_Ruangan kr
       JOIN dbo.Ruangan r ON r.id_ruangan = kr.id_ruangan
-      JOIN dbo.Jadwal_Kosong_Ruangan_Sesi s ON s.id_jadwal_kosong_ruangan = kr.id_jadwal_kosong_ruangan
-      ORDER BY kr.hari_tanggal, r.nama_ruangan, s.sesi_jam
+      ORDER BY kr.hari, r.nama_ruangan, kr.jam_mulai
     `);
 
     if (sampleResult.recordset.length === 0) {
@@ -81,8 +79,8 @@ async function verifySync() {
     } else {
       sampleResult.recordset.forEach((row, idx) => {
         console.log(`   ${idx + 1}. ${row.nama_ruangan}`);
-        console.log(`      Tanggal: ${new Date(row.hari_tanggal).toISOString().slice(0, 10)}`);
-        console.log(`      Sesi: ${row.sesi_jam}`);
+        console.log(`      Hari: ${row.hari}`);
+        console.log(`      Jam: ${row.jam}`);
         console.log(`      Keterangan: ${row.keterangan || '-'}\n`);
       });
     }

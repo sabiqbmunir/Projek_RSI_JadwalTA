@@ -126,7 +126,7 @@ function UploadCard({
         <button
           type="button"
           onClick={() => inputRef.current?.click()}
-          className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#0ea5e9] px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600 active:scale-[.98]"
+          className="mt-4 inline-flex items-center gap-2 rounded-lg brand-gradient px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600 active:scale-[.98]"
         >
           <FolderOpen size={16} />
           <span>Pilih File</span>
@@ -169,7 +169,7 @@ function UploadCard({
         type="button"
         onClick={handleUpload}
         disabled={status === "uploading" || !file}
-        className="btn-primary-shadow mt-auto h-11 w-full rounded-xl bg-[#0587c8] text-[15px] font-semibold text-white transition-all hover:bg-sky-700 disabled:opacity-50 active:scale-[.99]"
+        className="btn-primary-shadow mt-auto h-11 w-full rounded-xl brand-gradient text-[15px] font-semibold text-white transition-all hover:bg-sky-700 disabled:opacity-50 active:scale-[.99]"
       >
         {status === "uploading" ? "Mengunggah berkas…" : "Upload File Sekarang"}
       </button>
@@ -213,7 +213,7 @@ function TemplateCard({ name, subtitle = "DOC • Form Pendaftaran", jenisSidang
           type="button"
           onClick={handleDownload}
           disabled={downloading}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0ea5e9] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600 active:scale-[.98] disabled:opacity-50 disabled:cursor-not-allowed"
+          className="inline-flex items-center gap-1.5 rounded-lg brand-gradient px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600 active:scale-[.98] disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Download size={14} />
           <span>{downloading ? 'Mengunduh...' : 'Unduh'}</span>
@@ -251,9 +251,9 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
       label: "Seminar Hasil (Semhas)",
       template: "Template Pendaftaran Semhas",
       templateSubtitle: "DOC • Form Pendaftaran",
-      jenisSidang: "Sempro",
-      docLabelPrimary: "Berkas Pendaftaran (Semhas)",
-      docLabelSecondary: "Turnitin (Semhas)",
+      jenisSidang: "Semhas",
+      docLabelPrimary: "Berkas Pendaftaran",
+      docLabelSecondary: "Turnitin",
     },
     sidang: {
       label: "Sidang Tugas Akhir (Sidang TA)",
@@ -391,8 +391,8 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
             Silakan unggah dokumen PDF, DOC, atau DOCX. File disimpan aman di folder server dan metadatanya tercatat di SQL Server.
           </p>
           {type === "semhas" && (
-            <p className="mt-1 text-[11px] font-medium text-sky-700">
-              Catatan: Skema database memakai kategori Sempro &amp; Sidang TA, sehingga unggahan Semhas disimpan pada kategori Sempro dengan label Semhas.
+            <p className="mt-1 text-[11px] font-medium text-brand-700">
+              Syarat: Anda harus sudah dinyatakan Lulus Sidang Sempro sebelum dapat mendaftar Seminar Hasil.
             </p>
           )}
         </div>
@@ -539,7 +539,7 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
                 type="button"
                 onClick={handleReuploadSubmit}
                 disabled={reuploadStatus === "uploading" || !reuploadFile}
-                className="flex-1 rounded-lg bg-[#0587c8] px-4 py-2.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+                className="flex-1 rounded-lg brand-gradient px-4 py-2.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
               >
                 {reuploadStatus === "uploading" ? "Mengunggah..." : "Upload Sekarang"}
               </button>

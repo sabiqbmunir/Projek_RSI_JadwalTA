@@ -14,6 +14,7 @@ package-lock.json
 *.env
 backend/.env
 frontend/.env
+**/config/google-credentials.json
 
 # 3. BUILD OUTPUTS
 dist/
@@ -34,3 +35,15 @@ Thumbs.db
 .idea/
 *.suo
 *.user
+
+# 6. UPLOADS & USER DATA (Jangan Push ke Git)
+uploads/
+backend/uploads/
+frontend/uploads/
+
+# 7. TEMPORARY FILES
+*.tmp
+*.temp
+*.bak
+*.backup
+*~

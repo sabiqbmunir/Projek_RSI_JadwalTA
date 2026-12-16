@@ -20,7 +20,20 @@ class AuthRepository {
                     expires_at    DATETIME2         NOT NULL,
                     confirmed_at  DATETIME2         NULL,
                     used_at       DATETIME2         NULL,
-                    created_at    DATETIME2         NOT NULL DEFAULT SYSUTCDATETIME()
+                    created_at    DATETIME2         NOT NULL DEFAULT SYSUTCDATETIME(),
+                    nim           VARCHAR(15)       NULL,
+                    nip           VARCHAR(25)       NULL,
+                    id_admin      INT               NULL,
+                    CONSTRAINT FK_PRT_Mahasiswa FOREIGN KEY (nim)
+                        REFERENCES Mahasiswa(nim) ON DELETE CASCADE,
+                    CONSTRAINT FK_PRT_Dosen FOREIGN KEY (nip)
+                        REFERENCES Dosen(nip) ON DELETE CASCADE,
+                    CONSTRAINT FK_PRT_Admin FOREIGN KEY (id_admin)
+                        REFERENCES Admin_Dosen_TA(id_admin) ON DELETE CASCADE,
+                    CONSTRAINT CK_PRT_satu_akun CHECK (
+                        (CASE WHEN nim IS NULL THEN 0 ELSE 1 END
+                       + CASE WHEN nip IS NULL THEN 0 ELSE 1 END
+                       + CASE WHEN id_admin IS NULL THEN 0 ELSE 1 END) <= 1)
                 );
             END
         `);
@@ -413,6 +426,8 @@ class AuthRepository {
 
     /**
      * Buat token konfirmasi reset password baru (berlaku 15 menit)
+     * Token dihubungkan ke satu akun: Admin -> Dosen -> Mahasiswa (urutan sama dengan findUserByEmail).
+     * Kolom nim/nip/id_admin berasal dari migrasi database/13_relasi_log_dan_token.sql.
      */
     async createPasswordResetToken({ email, token, expiresMinutes = 15 }) {
         await this.ensurePasswordResetTable();
@@ -433,8 +448,15 @@ class AuthRepository {
         insReq.input('token', sql.NVarChar(128), token);
         insReq.input('expires_at', sql.DateTime2, expiresAt);
         await insReq.query(`
-            INSERT INTO Password_Reset_Tokens (email, token, confirmed, used, expires_at)
-            VALUES (@email, @token, 0, 0, @expires_at)
+            INSERT INTO Password_Reset_Tokens (email, token, confirmed, used, expires_at, nim, nip, id_admin)
+            SELECT @email, @token, 0, 0, @expires_at,
+                   CASE WHEN a.id_admin IS NULL AND d.nip IS NULL THEN m.nim END,
+                   CASE WHEN a.id_admin IS NULL THEN d.nip END,
+                   a.id_admin
+            FROM (VALUES (@email)) AS e(email)
+            LEFT JOIN Admin_Dosen_TA a ON a.email = e.email
+            LEFT JOIN Dosen d ON d.email = e.email
+            LEFT JOIN Mahasiswa m ON m.email = e.email
         `);
 
         return { email, token, expiresAt };

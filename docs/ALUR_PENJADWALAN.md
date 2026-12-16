@@ -128,7 +128,41 @@ Rantai hapus (ON DELETE CASCADE): `Mahasiswa → Status_Sidang → Jadwal → Me
 
 View bantu: **`vw_Jadwal_Sidang`** (jadwal + nama mahasiswa + status tahap + jam sesi + ruangan).
 
-## 4. Yang belum diubah (di luar penjadwalan)
+## 4. Jadwal rekognisi
+
+Revisi dosen: rekognisi tidak memerlukan jam, sesi, atau ruangan. Cukup rentang hari, dosen yang
+ditugaskan, dan deadline (tabel `Jadwal_Rekognisi`, migrasi 14).
+
+1. Mahasiswa mengunggah bukti rekognisi (syarat: lulus Sempro).
+2. Admin menugaskan satu dosen penilai, tanggal mulai, dan deadline di menu **Jadwal Rekognisi**.
+3. Dosen menilai di menu **Penilaian Rekognisi**: `Layak` atau `Tidak Layak` (catatan wajib bila
+   Tidak Layak). Penilaian dibuka pada tanggal mulai dan bisa diubah sampai admin memutuskan.
+4. Admin memutuskan. Approve baru bisa setelah dosen menilai, lalu `Status_Sidang` Sidang TA
+   menjadi `Lulus Sidang Akhir`. Reject bisa kapan saja.
+
+Bila deadline lewat, jadwal hanya ditandai **Terlambat**: dosen tetap bisa menilai dan admin bisa
+memperpanjang deadline. Jadwal yang sudah dinilai tidak bisa diubah atau dihapus admin.
+Mahasiswa melihat hasil dan catatan setelah admin memutuskan.
+
+```mermaid
+erDiagram
+    Mahasiswa ||--o{ Rekognisi : "mengunggah"
+    Rekognisi ||--o| Jadwal_Rekognisi : "dijadwalkan"
+    Dosen ||--o{ Jadwal_Rekognisi : "menilai"
+    Jadwal_Rekognisi {
+        int id_jadwal_rekognisi PK
+        int id_rekognisi FK "UK"
+        varchar nip FK
+        date tanggal_mulai
+        date deadline
+        nvarchar hasil "Layak | Tidak Layak"
+        nvarchar catatan
+        datetime2 tanggal_dinilai
+        datetime2 tanggal_dibuat
+    }
+```
+
+## 5. Yang belum diubah (di luar penjadwalan)
 
 - `Nilai` / `Detail_Nilai` belum terhubung langsung ke `Jadwal`/`Menguji`. Penguji divalidasi
   oleh trigger `trg_Detail_Nilai_ValidasiDosen`.

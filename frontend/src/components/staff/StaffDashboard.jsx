@@ -9,6 +9,7 @@ import AdminConstraintDosenViewIntegrated from "./AdminConstraintDosenViewIntegr
 import { useSesiList } from "../../hooks/useSesiList.js";
 import GoogleSheetSyncPanel from "./GoogleSheetSyncPanel.jsx";
 import KepakaranSkripsiView from "./KepakaranSkripsiView.jsx";
+import { AdminJadwalRekognisiView, DosenRekognisiView } from "./JadwalRekognisiView.jsx";
 import {
   AdminAuditLogView,
   AdminDosenView,
@@ -271,6 +272,14 @@ export default function StaffDashboard({
             }
           />
         );
+      case "jadwal_rekognisi":
+        return isRoleAdminTA ? (
+          <AdminJadwalRekognisiView dosenList={dosenList} onNotify={onNotify} />
+        ) : (
+          <StaffProfil currentUser={currentUser} isRoleAdminTA={isRoleAdminTA} />
+        );
+      case "penilaian_rekognisi":
+        return <DosenRekognisiView onNotify={onNotify} />;
       case "constraint_dosen":
         return isRoleAdminTA ? (
           <AdminConstraintDosenViewIntegrated

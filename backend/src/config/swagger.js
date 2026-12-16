@@ -687,6 +687,103 @@ const swaggerSpec = {
                 }
             }
         },
+        '/api/v1/jadwal-rekognisi': {
+            get: {
+                tags: ['Dokumen Mahasiswa & Rekognisi'],
+                summary: 'Daftar jadwal rekognisi (admin: semua; dosen: tugasnya; mahasiswa: dokumennya)',
+                security: [{ bearerAuth: [] }],
+                responses: { 200: { description: 'Daftar jadwal rekognisi berhasil diambil' } }
+            },
+            post: {
+                tags: ['Dokumen Mahasiswa & Rekognisi'],
+                summary: 'Tugaskan dosen penilai beserta tanggal mulai dan deadline (khusus SuperAdmin)',
+                security: [{ bearerAuth: [] }],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['id_rekognisi', 'nip', 'tanggal_mulai', 'deadline'],
+                                properties: {
+                                    id_rekognisi: { type: 'integer', example: 1 },
+                                    nip: { type: 'string' },
+                                    tanggal_mulai: { type: 'string', format: 'date' },
+                                    deadline: { type: 'string', format: 'date' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    201: { description: 'Dosen penilai berhasil ditugaskan' },
+                    409: { description: 'Dokumen sudah dijadwalkan atau sudah diputuskan' },
+                    422: { description: 'Data tidak valid' }
+                }
+            }
+        },
+        '/api/v1/jadwal-rekognisi/{id}': {
+            put: {
+                tags: ['Dokumen Mahasiswa & Rekognisi'],
+                summary: 'Ubah dosen penilai, tanggal mulai, atau deadline (khusus SuperAdmin)',
+                security: [{ bearerAuth: [] }],
+                parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['nip', 'tanggal_mulai', 'deadline'],
+                                properties: {
+                                    nip: { type: 'string' },
+                                    tanggal_mulai: { type: 'string', format: 'date' },
+                                    deadline: { type: 'string', format: 'date' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: { description: 'Jadwal rekognisi berhasil diperbarui' },
+                    409: { description: 'Sudah dinilai dosen atau sudah diputuskan' }
+                }
+            },
+            delete: {
+                tags: ['Dokumen Mahasiswa & Rekognisi'],
+                summary: 'Hapus jadwal yang belum dinilai (khusus SuperAdmin)',
+                security: [{ bearerAuth: [] }],
+                parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+                responses: { 200: { description: 'Jadwal rekognisi berhasil dihapus' } }
+            }
+        },
+        '/api/v1/jadwal-rekognisi/{id}/penilaian': {
+            patch: {
+                tags: ['Dokumen Mahasiswa & Rekognisi'],
+                summary: 'Isi hasil penilaian rekognisi (khusus dosen yang ditugaskan)',
+                security: [{ bearerAuth: [] }],
+                parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['hasil'],
+                                properties: {
+                                    hasil: { type: 'string', enum: ['Layak', 'Tidak Layak'] },
+                                    catatan: { type: 'string', description: 'Wajib bila Tidak Layak' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: { description: 'Penilaian berhasil disimpan' },
+                    404: { description: 'Jadwal tidak ada atau bukan tugas dosen ini' }
+                }
+            }
+        },
         '/api/v1/dokumen/rekognisi': {
             get: {
                 tags: ['Dokumen Mahasiswa & Rekognisi'],

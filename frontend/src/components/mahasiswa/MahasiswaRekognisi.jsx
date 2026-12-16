@@ -8,6 +8,8 @@ import {
   useDocumentViewer,
   validateClientDocumentFile,
 } from "../DokumenShared.jsx";
+import { useJadwalRekognisi } from "../RekognisiShared.jsx";
+import JadwalRekognisiMahasiswa from "./JadwalRekognisiMahasiswa.jsx";
 
 export default function MahasiswaRekognisi({ onNotify }) {
   const inputRef = useRef(null);
@@ -19,6 +21,7 @@ export default function MahasiswaRekognisi({ onNotify }) {
   const [loadingDocs, setLoadingDocs] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
   const viewer = useDocumentViewer(onNotify);
+  const jadwal = useJadwalRekognisi();
 
   const loadRekognisi = useCallback(async () => {
     setLoadingDocs(true);
@@ -75,7 +78,7 @@ export default function MahasiswaRekognisi({ onNotify }) {
       setStatus("done");
       setFile(null);
       if (inputRef.current) inputRef.current.value = "";
-      await loadRekognisi();
+      await Promise.all([loadRekognisi(), jadwal.refresh()]);
       if (onNotify) {
         onNotify(res?.message || "Bukti rekognisi berhasil diunggah ke server!");
       }
@@ -91,7 +94,7 @@ export default function MahasiswaRekognisi({ onNotify }) {
     setDeletingId(doc.id_rekognisi);
     try {
       const res = await authApi.deleteDokumenRekognisi(doc.id_rekognisi);
-      await loadRekognisi();
+      await Promise.all([loadRekognisi(), jadwal.refresh()]);
       if (onNotify) onNotify(res?.message || `Dokumen "${doc.nama_file}" berhasil dihapus.`);
     } catch (err) {
       if (onNotify) onNotify(err?.message || "Gagal menghapus dokumen rekognisi.");
@@ -114,7 +117,10 @@ export default function MahasiswaRekognisi({ onNotify }) {
         </div>
         <button
           type="button"
-          onClick={loadRekognisi}
+          onClick={() => {
+            loadRekognisi();
+            jadwal.refresh();
+          }}
           className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50"
         >
           <RefreshCw size={14} />
@@ -232,6 +238,8 @@ export default function MahasiswaRekognisi({ onNotify }) {
           </div>
         </section>
       </div>
+
+      <JadwalRekognisiMahasiswa rows={jadwal.rows} loading={jadwal.loading} error={jadwal.error} />
 
       <DokumenListTable
         title="Daftar Dokumen Rekognisi Terunggah"

@@ -1,5 +1,7 @@
 # Feature: Auto Status "Lulus Sidang Akhir" saat Rekognisi Di-Approve
 
+> Sejak migrasi 14, Approve hanya bisa dilakukan setelah dosen penilai memberi hasil. Lihat `docs/ALUR_PENJADWALAN.md` bagian 4.
+
 ## 📋 Overview
 
 Fitur ini secara **otomatis** mengupdate `Status_Sidang` mahasiswa menjadi **"Lulus Sidang Akhir"** ketika SuperAdmin menekan button **Approve** pada dokumen rekognisi.

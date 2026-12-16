@@ -1,6 +1,7 @@
 const fs = require('fs');
 const dokumenRepository = require('../repositories/dokumen.repository');
 const authRepository = require('../repositories/auth.repository');
+const jadwalRekognisiService = require('./jadwalRekognisi.service');
 const { UPLOAD_CATEGORIES } = require('../config/upload');
 const { normalizeRole } = require('../middlewares/rbac.middleware');
 const { STATUS_SIDANG } = require('../utils/statusSidang');
@@ -264,7 +265,14 @@ class DokumenService {
     }
 
     async prepareFileStreamPayload({ record, actor, requestedMode }) {
-        await this.ensureAuthorizedToReadNim({ actor, targetNim: record.nim });
+        try {
+            await this.ensureAuthorizedToReadNim({ actor, targetNim: record.nim });
+        } catch (err) {
+            // Dosen penilai rekognisi boleh membuka dokumen yang ditugaskan walau bukan pembimbing/penguji
+            const bolehMenilai = record.id_rekognisi && normalizeRole(actor?.role) === 'Admin'
+                && await jadwalRekognisiService.isPenilai({ nip: actor?.nip, idRekognisi: record.id_rekognisi });
+            if (!bolehMenilai) throw err;
+        }
 
         const absolutePath = resolveSafeStoredPath(record.lokasi_file);
         let stat;
@@ -428,6 +436,10 @@ class DokumenService {
      * Jika di-approve, otomatis update Status_Sidang ke "Lulus Sidang Akhir".
      */
     async updateRekognisiStatus({ idRekognisi, status, actor, ip = '127.0.0.1' }) {
+        if (status === 'approve') {
+            await jadwalRekognisiService.pastikanSudahDinilai(idRekognisi);
+        }
+
         const result = await dokumenRepository.updateRekognisiStatus({ idRekognisi, status });
 
         if (result.outcome === 'NOT_FOUND') {

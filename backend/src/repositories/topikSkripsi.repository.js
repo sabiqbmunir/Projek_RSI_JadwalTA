@@ -111,6 +111,17 @@ class TopikSkripsiRepository {
         return { action, nim, topik };
     }
 
+    /** Jumlah dosen per kepakaran dari Dosen_Kepakaran, mis. { DIKE: 2, CSE: 3 }. */
+    async countDosenPerKepakaran() {
+        const pool = await getPool();
+        const result = await pool.request().query(`
+            SELECT kepakaran, COUNT(DISTINCT nip) AS jumlah
+            FROM Dosen_Kepakaran
+            GROUP BY kepakaran
+        `);
+        return Object.fromEntries(result.recordset.map((r) => [r.kepakaran, r.jumlah]));
+    }
+
     /**
      * Mendapatkan topik kepakaran mahasiswa berdasarkan NIM.
      */

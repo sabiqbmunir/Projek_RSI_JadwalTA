@@ -72,39 +72,16 @@ class DokumenService {
      * Jika dokumen dengan jenis_dokumen yang sama sudah ada dan berstatus 'reject', dokumen lama akan dihapus
      * dan diganti dengan dokumen baru (re-upload). Jika statusnya bukan 'reject', akan mengembalikan error.
      * 
-     * Validasi tambahan:
-     * - Untuk Semhas & Sidang TA: mahasiswa harus sudah lulus Sempro
+     * Tidak ada syarat tahap: kelayakan sidang dicek saat Generate Jadwal.
      */
     async uploadDokumenPendaftaran({ actor, file, jenisSidang, jenisDokumen, ip = '127.0.0.1' }) {
         if (!actor?.nim) {
             throw new AppError('Hanya akun mahasiswa dengan NIM valid yang dapat mengunggah dokumen', 403, 'ERR-AUTH-03');
         }
 
-        // Validasi status mahasiswa untuk Semhas & Sidang TA (keduanya mensyaratkan lulus Sempro)
-        if (jenisSidang === 'Sidang TA' || jenisSidang === 'Semhas') {
-            const statusSempro = await dokumenRepository.getStatusMahasiswa({
-                nim: actor.nim,
-                jenisSidang: 'Sempro'
-            });
-
-            if (!statusSempro || !statusSempro.status) {
-                throw new AppError(
-                    'Berkas tidak terupload karena status Anda tidak memenuhi syarat. Anda belum terdaftar di Status Sidang Sempro.',
-                    403,
-                    'ERR-STATUS-NOT-ELIGIBLE'
-                );
-            }
-
-            // Mahasiswa harus sudah LULUS Sempro untuk upload Sidang TA.
-            // (Sebelumnya memakai .includes('lulus') sehingga status "Tidak Lulus Sidang Sempro" ikut lolos.)
-            if (String(statusSempro.status || '').trim() !== STATUS_SIDANG.LULUS_SEMPRO) {
-                throw new AppError(
-                    `Berkas tidak terupload karena status Anda tidak memenuhi syarat. Anda harus lulus Sidang Sempro terlebih dahulu sebelum dapat mengupload berkas ${jenisSidang}.`,
-                    403,
-                    'ERR-STATUS-NOT-ELIGIBLE'
-                );
-            }
-        }
+        // Tidak ada syarat tahap untuk mengunggah berkas pendaftaran (revisi dosen): mahasiswa bebas
+        // mengunggah berkas Sempro, Semhas, dan Sidang TA. Kelayakan dicek saat Generate Jadwal
+        // (lihat jadwal.repository.js ambilData) dari status berkas dan Status_Sidang.
 
         const saved = await saveUploadedFile({
             file,

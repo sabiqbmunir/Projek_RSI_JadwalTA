@@ -9,10 +9,25 @@
  *  - satu ruangan tidak bentrok (tanggal + id_sesi)
  *  - satu dosen tidak menguji dua kali pada tanggal + id_sesi yang sama
  *  - 4 dosen: 2 pembimbing + 2 penguji kepakaran (bobot tertinggi yang tersedia)
- *  - dosen hanya dipakai bila sesi itu ada di jadwal kosongnya (bila requireKetersediaan)
- *  - ruangan hanya dipakai bila jam sesi tercakup pola kosong mingguannya (Google Sheets)
+ *  - dosen dianggap selalu tersedia, kecuali berhalangan pada tanggal & sesi itu (Halangan_Dosen)
+ *  - ruangan dianggap kosong, kecuali ada pemakaian yang beririsan dengan jam sesi (Pemakaian_Ruangan)
  */
 const { bobotDosen } = require('./kepakaran');
+
+/** Batas pencarian slot: dari tanggal mulai, paling jauh sekian hari kerja (Sabtu-Minggu tidak dijadwalkan). */
+const MAKS_HARI_KERJA = 20;
+
+/**
+ * Susunan dosen per jenis sidang (revisi):
+ *   Sempro & Semhas : 1 pembimbing (Pembimbing 1) + 2 penguji = 3 dosen
+ *   Sidang TA       : 2 pembimbing + 2 penguji               = 4 dosen
+ */
+const JUMLAH_PEMBIMBING = Object.freeze({ Sempro: 1, Semhas: 1, 'Sidang TA': 2 });
+const JUMLAH_PENGUJI = 2;
+/** Prioritas slot: tahap paling akhir didahulukan. */
+const PRIORITAS_JENIS = Object.freeze({ 'Sidang TA': 0, Semhas: 1, Sempro: 2 });
+const { terhalang } = require('./halangan');
+const { ruanganKosong } = require('./pemakaianRuangan');
 
 const fmtTanggal = (d) => d.toISOString().slice(0, 10);
 const NAMA_HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
@@ -28,37 +43,6 @@ function daftarHariKerja(tanggalMulai, jumlahHari) {
   return hasil;
 }
 
-/** Jeda maksimum (menit) antar blok kosong ruangan yang masih dianggap bersambung (mis. jeda 10 menit antar kuliah). */
-const TOLERANSI_JEDA_MENIT = 10;
-
-/**
- * Apakah sesi [mulai, selesai) tercakup pola kosong mingguan ruangan pada hari tsb.
- *
- * - Tidak ada data ruangan sama sekali -> semua ruangan dianggap tersedia (belum pernah sync).
- * - Ruangan yang tidak tercantum pada hari tsb dianggap tidak tersedia.
- *
- * @param {{adaData:boolean, perHari:Map<string, Array<[number, number]>>}} info  kunci "id_ruangan|NamaHari"
- */
-function ruanganTersedia(info, idRuangan, namaHari, { mulai, selesai }) {
-  if (!info || !info.adaData) return true;
-
-  const intervals = info.perHari.get(`${idRuangan}|${namaHari}`);
-  if (!intervals || intervals.length === 0) return false;
-
-  // Awal sesi harus di dalam blok kosong, lalu blok berikutnya harus menyambung sampai akhir sesi.
-  let cursor = mulai;
-  let started = false;
-  for (const [a, b] of [...intervals].sort((x, y) => x[0] - y[0])) {
-    if (b <= cursor) continue;
-    const toleransi = started ? TOLERANSI_JEDA_MENIT : 0;
-    if (a > cursor + toleransi) return false;
-    cursor = b;
-    started = true;
-    if (cursor >= selesai) return true;
-  }
-  return false;
-}
-
 /**
  * @param {object} p
  * @param {string} p.tanggalMulai            'YYYY-MM-DD'
@@ -67,24 +51,23 @@ function ruanganTersedia(info, idRuangan, namaHari, { mulai, selesai }) {
  * @param {Array}  p.mahasiswa               [{nim,nama,jenis_sidang,kepakaran|null,pembimbing:[nip..]}]
  * @param {Array}  p.ruangan                 [{id_ruangan,nama_ruangan}]
  * @param {Array}  p.dosen                   [{nip,nama,kepakaran:[..]}]
- * @param {Map}    p.ketersediaan            Map("nip|tanggal" -> Set<id_sesi>)
- * @param {object} p.ketersediaanRuangan     {adaData, perHari}
+ * @param {Map}    p.halanganDosen           Map("nip|tanggal" -> {semua, sesi:Set}) dari utils/halangan.js
+ * @param {Map}    p.pemakaianRuangan        Map(id_ruangan -> pemakaian) dari utils/pemakaianRuangan.js
  * @param {Set}    p.ruanganTerpakai         Set("id_ruangan|tanggal|id_sesi")  (jadwal tersimpan)
  * @param {Set}    p.dosenTerpakai           Set("nip|tanggal|id_sesi")          (jadwal tersimpan)
  */
 function generateJadwal(p) {
   const {
     tanggalMulai,
-    jumlahHari = 5,
+    jumlahHari = MAKS_HARI_KERJA,
     sesi = [],
     mahasiswa,
     ruangan,
     dosen,
-    ketersediaan = new Map(),
-    ketersediaanRuangan = null,
+    halanganDosen = new Map(),
+    pemakaianRuangan = new Map(),
     ruanganTerpakai = new Set(),
     dosenTerpakai = new Set(),
-    requireKetersediaan = true,
   } = p;
 
   const jadwal = [];
@@ -97,33 +80,42 @@ function generateJadwal(p) {
   const antrian = [];
   for (const m of mahasiswa) {
     if (!m.kepakaran) {
-      gagal.push({ nim: m.nim, nama: m.nama, alasan: 'Topik/kepakaran tidak dikenali' });
-    } else if ((m.pembimbing || []).length < 2) {
-      gagal.push({ nim: m.nim, nama: m.nama, alasan: 'Pembimbing disetujui kurang dari 2' });
+      gagal.push({
+        nim: m.nim,
+        nama: m.nama,
+        alasan: m.topik
+          ? `Topik "${m.topik}" bukan salah satu dari 5 kepakaran: pembimbing perlu memilih ulang di menu Kepakaran Skripsi`
+          : 'Topik/kepakaran skripsi belum diisi pembimbing (menu Kepakaran Skripsi)',
+      });
+    } else if ((m.pembimbing || []).length < (JUMLAH_PEMBIMBING[m.jenis_sidang] || 2)) {
+      gagal.push({ nim: m.nim, nama: m.nama, alasan: `Pembimbing disetujui kurang dari ${JUMLAH_PEMBIMBING[m.jenis_sidang] || 2}` });
     } else {
       antrian.push(m);
     }
   }
+  // Sidang TA dulu, lalu Semhas, lalu Sempro; dalam satu jenis urutan semula (NIM)
+  antrian.sort((a, b) => (PRIORITAS_JENIS[a.jenis_sidang] ?? 9) - (PRIORITAS_JENIS[b.jenis_sidang] ?? 9));
 
   const dosenBebas = (nip, tgl, idSesi) => {
     if (dosenBusy.has(`${nip}|${tgl}|${idSesi}`)) return false;
-    if (!requireKetersediaan) return true;
-    const s = ketersediaan.get(`${nip}|${tgl}`);
-    return !!s && s.has(idSesi);
+    return !terhalang(halanganDosen, nip, tgl, idSesi);
   };
 
   const cobaSlot = (m, tgl, idSesi) => {
-    const pemb = m.pembimbing.slice(0, 2);
+    const pemb = m.pembimbing.slice(0, JUMLAH_PEMBIMBING[m.jenis_sidang] || 2);
     if (!pemb.every((nip) => dosenBebas(nip, tgl, idSesi))) return null;
 
+    // Penguji: kepakaran sama (bobot 5) didahulukan, lalu bobot tertinggi berikutnya.
+    // Pembimbing lain yang tidak ikut menguji (mis. Pembimbing 2 pada Sempro) tidak dijadikan penguji.
+    const semuaPembimbing = m.pembimbing || [];
     const kandidat = dosen
-      .filter((d) => !pemb.includes(d.nip) && dosenBebas(d.nip, tgl, idSesi))
+      .filter((d) => !semuaPembimbing.includes(d.nip) && dosenBebas(d.nip, tgl, idSesi))
       .map((d) => ({ nip: d.nip, nama: d.nama, bobot: bobotDosen(m.kepakaran, d.kepakaran) }))
       .filter((d) => d.bobot > 0)
       .sort((a, b) => b.bobot - a.bobot || bebanUji.get(a.nip) - bebanUji.get(b.nip) || a.nip.localeCompare(b.nip));
 
-    if (kandidat.length < 2) return null;
-    return { pembimbing: pemb, penguji: kandidat.slice(0, 2) };
+    if (kandidat.length < JUMLAH_PENGUJI) return null;
+    return { pembimbing: pemb, penguji: kandidat.slice(0, JUMLAH_PENGUJI) };
   };
 
   const daftarSesi = [...sesi].sort((a, b) => a.mulai - b.mulai);
@@ -135,7 +127,7 @@ function generateJadwal(p) {
         if (antrian.length === 0) break outer;
 
         if (roomBusy.has(`${r.id_ruangan}|${tanggal}|${s.id_sesi}`)) continue;
-        if (!ruanganTersedia(ketersediaanRuangan, r.id_ruangan, hari, s)) continue;
+        if (!ruanganKosong(pemakaianRuangan, r.id_ruangan, tanggal, s)) continue;
 
         for (let i = 0; i < antrian.length; i++) {
           const m = antrian[i];
@@ -163,6 +155,7 @@ function generateJadwal(p) {
             id_ruangan: r.id_ruangan,
             nama_ruangan: r.nama_ruangan,
             pembimbing: hasil.pembimbing,
+            pembimbing_detail: hasil.pembimbing.map((nip) => ({ nip, nama: dosen.find((d) => d.nip === nip)?.nama || nip })),
             penguji_kepakaran: hasil.penguji,
             // Urutan = Menguji.urutan: Pembimbing 1, Pembimbing 2, Penguji 1, Penguji 2
             dosen: semuaNip,
@@ -174,14 +167,46 @@ function generateJadwal(p) {
     }
   }
 
+  // Alasan gagal yang spesifik, supaya admin tahu data apa yang harus dilengkapi
+  const hariList = daftarHariKerja(tanggalMulai, jumlahHari);
+  const namaDosen = new Map(dosen.map((d) => [d.nip, d.nama]));
+  const ruangKosong = (h, s) => ruangan.some((r) =>
+    !roomBusy.has(`${r.id_ruangan}|${h.tanggal}|${s.id_sesi}`) && ruanganKosong(pemakaianRuangan, r.id_ruangan, h.tanggal, s));
+  // Dosen tanpa satu pun sesi bebas (berhalangan atau sudah menguji) di seluruh rentang
+  const tanpaSesiBebas = (nip) => !hariList.some((h) => daftarSesi.some((s) => dosenBebas(nip, h.tanggal, s.id_sesi)));
+
   for (const m of antrian) {
-    gagal.push({
-      nim: m.nim,
-      nama: m.nama,
-      alasan: 'Tidak ada slot (ruangan/sesi/dosen tersedia) pada rentang tanggal yang dipilih',
-    });
+    const pemb = m.pembimbing.slice(0, JUMLAH_PEMBIMBING[m.jenis_sidang] || 2);
+    let pembBebas = 0;
+    let denganRuang = 0;
+    for (const h of hariList) {
+      for (const s of daftarSesi) {
+        if (!pemb.every((nip) => dosenBebas(nip, h.tanggal, s.id_sesi))) continue;
+        pembBebas++;
+        if (ruangKosong(h, s)) denganRuang++;
+      }
+    }
+    let alasan;
+    if (pembBebas === 0) {
+      const penuh = pemb.filter((nip) => tanpaSesiBebas(nip)).map((nip) => namaDosen.get(nip) || nip);
+      alasan = penuh.length
+        ? `Pembimbing berhalangan atau sudah penuh menguji pada seluruh rentang tanggal ini: ${penuh.join(', ')}`
+        : 'Pembimbing tidak punya sesi bebas yang sama pada rentang tanggal ini (cek halangan dosen)';
+    } else if (denganRuang === 0) {
+      alasan = 'Tidak ada ruangan kosong pada sesi saat kedua pembimbing tersedia (cek menu Jadwal Ruangan)';
+    } else {
+      alasan = `Kurang dari 2 dosen penguji (kepakaran terdekat dengan ${m.kepakaran}) yang kosong pada sesi yang sama dengan pembimbing`;
+    }
+    gagal.push({ nim: m.nim, nama: m.nama, alasan });
   }
-  return { jadwal, gagal };
+
+  // Ringkasan per tanggal: hari tanpa ruangan kosong atau tanpa dosen yang mengisi jadwal kosong
+  const catatan = [];
+  const tanpaRuang = hariList.filter((h) => !daftarSesi.some((s) => ruangan.some((r) => ruanganKosong(pemakaianRuangan, r.id_ruangan, h.tanggal, s))));
+  const fmt = (list) => list.map((h) => `${h.hari} ${h.tanggal}`).join(', ');
+  if (tanpaRuang.length) catatan.push(`Tidak ada ruangan kosong pada: ${fmt(tanpaRuang)} (semua ruangan dipakai; cek menu Jadwal Ruangan).`);
+
+  return { jadwal, gagal, catatan };
 }
 
-module.exports = { generateJadwal, daftarHariKerja, ruanganTersedia, NAMA_HARI };
+module.exports = { generateJadwal, daftarHariKerja, NAMA_HARI, MAKS_HARI_KERJA, JUMLAH_PEMBIMBING, JUMLAH_PENGUJI };

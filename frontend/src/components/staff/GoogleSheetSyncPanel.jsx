@@ -93,13 +93,13 @@ export default function GoogleSheetSyncPanel({ onNotify }) {
           ? result.ruangTidakCocok.map(extractRoomLabel).filter(Boolean)
           : [];
 
+        const peringatan = Array.isArray(result?.peringatan) ? result.peringatan : [];
         const friendlyText =
-          dimasukkan > 0
-            ? `Berhasil memperbarui ${dimasukkan} slot jadwal ruangan dari Google Sheets.`
-            : 'Pembaruan selesai, namun belum ada slot jadwal ruangan yang tersimpan.';
+          `Berhasil mengimpor ${dimasukkan} pemakaian ruangan (jadwal kuliah) dari Google Sheets.`
+          + (peringatan.length ? ` Perhatian: ${peringatan.join(' ')}` : '');
 
         setMessage({
-          type: dimasukkan > 0 ? 'success' : 'warning',
+          type: peringatan.length ? 'warning' : 'success',
           text: friendlyText,
           details: {
             dimasukkan,
@@ -132,18 +132,18 @@ export default function GoogleSheetSyncPanel({ onNotify }) {
   const summaryCards = detail && !isError
     ? [
         {
-          label: 'Slot Kosong Terbaca',
+          label: 'Pemakaian Terbaca',
           value: detail.total_slot ?? 0,
-          unit: 'slot waktu',
-          helper: 'Ditemukan di Google Sheets',
+          unit: 'jadwal kuliah',
+          helper: 'Sel berisi di Google Sheets',
           icon: CalendarCheck2,
           tone: 'bg-sky-50 text-sky-600 border-sky-100',
         },
         {
           label: 'Berhasil Tersimpan',
           value: detail.dimasukkan ?? 0,
-          unit: 'slot siap pakai',
-          helper: 'Tersedia untuk jadwal sidang',
+          unit: 'pemakaian',
+          helper: 'Jam ini tidak dipakai untuk sidang',
           icon: CheckCircle2,
           tone: 'bg-emerald-50 text-emerald-600 border-emerald-100',
         },
@@ -185,7 +185,7 @@ export default function GoogleSheetSyncPanel({ onNotify }) {
               Jadwal Ketersediaan Ruangan
             </h1>
             <p className="mt-1 text-xs text-slate-500">
-              Kelola dan perbarui daftar ruangan kosong dari Google Sheets agar siap dipakai untuk penjadwalan sidang.
+              Ruangan dianggap kosong kecuali ada pemakaian. Impor jadwal kuliah dari Google Sheets, atau tambahkan pemakaian manual di bawah.
             </p>
           </div>
         </div>
@@ -236,7 +236,7 @@ export default function GoogleSheetSyncPanel({ onNotify }) {
               <span className="text-xs font-bold text-slate-800">1. Edit di Google Sheets</span>
             </div>
             <p className="text-xs leading-relaxed text-slate-600">
-              Biarkan sel <strong>kosong</strong> untuk jam ruangan yang tersedia, dan isi teks (misal nama mata kuliah) untuk jam yang sudah terpakai.
+              Biarkan sel <strong>kosong</strong> untuk jam ruangan yang tersedia, dan isi teks (misal nama mata kuliah) untuk jam yang sudah terpakai. Pastikan setiap baris jam punya <strong>nomor sesi</strong> di kolom Sesi, termasuk blok Senin dan Selasa.
             </p>
           </div>
 
@@ -351,7 +351,7 @@ export default function GoogleSheetSyncPanel({ onNotify }) {
                     <div className="flex flex-wrap gap-2">
                       <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/80 px-2.5 py-1 font-semibold text-slate-700 ring-1 ring-slate-200/70">
                         <CheckCircle2 size={13} className="text-emerald-600" />
-                        {message.details.dimasukkan} slot tersimpan
+                        {message.details.dimasukkan} pemakaian tersimpan
                       </span>
                       {message.details.ruangBaruList.length > 0 && (
                         <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/80 px-2.5 py-1 font-semibold text-sky-700 ring-1 ring-sky-200">
@@ -558,7 +558,7 @@ export default function GoogleSheetSyncPanel({ onNotify }) {
                   Perbarui Jadwal Ruangan Sekarang?
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                  Sistem akan mengambil jadwal ruangan kosong terbaru dari Google Sheets untuk menggantikan daftar jadwal ruangan yang tersimpan sebelumnya.
+                  Sistem mengambil jadwal kuliah terbaru dari Google Sheets dan menggantikan pemakaian hasil impor sebelumnya. Pemakaian yang ditambahkan manual tidak berubah.
                 </p>
               </div>
             </div>

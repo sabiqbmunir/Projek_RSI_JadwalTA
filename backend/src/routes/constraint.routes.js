@@ -1,60 +1,23 @@
 /**
- * constraint.routes.js - Routes untuk constraint jadwal dosen
+ * constraint.routes.js - halangan dosen (menu "Constraint Jadwal Dosen").
+ * Dosen dianggap selalu tersedia; yang dicatat hanya kapan dosen berhalangan.
  */
 const express = require('express');
 const controller = require('../controllers/constraint.controller');
 const { authenticateJWT } = require('../middlewares/auth.middleware');
 const { requireRole } = require('../middlewares/rbac.middleware');
 const { validateRequest } = require('../middlewares/validate.middleware');
-const {
-  createConstraintSchema,
-  updateConstraintSchema,
-  deleteRangeSchema,
-} = require('../validators/constraint.validator');
+const { createConstraintSchema, idParamSchema } = require('../validators/constraint.validator');
 
 const router = express.Router();
 
-// GET /api/v1/constraint - Ambil daftar constraint (SuperAdmin & Dosen)
-router.get(
-  '/',
-  authenticateJWT,
-  requireRole(['SuperAdmin', 'Admin_Dosen_TA', 'Dosen']),
-  controller.getConstraintList
-);
+// GET /api/v1/constraint?nip=&tanggal_mulai=&tanggal_akhir= - daftar halangan
+router.get('/', authenticateJWT, requireRole(['SuperAdmin', 'Dosen']), controller.getConstraintList);
 
-// POST /api/v1/constraint - Simpan constraint baru (SuperAdmin only)
-router.post(
-  '/',
-  authenticateJWT,
-  requireRole('SuperAdmin'),
-  validateRequest(createConstraintSchema),
-  controller.createConstraint
-);
+// POST /api/v1/constraint - catat halangan (seharian atau sesi tertentu, satu tanggal atau rentang)
+router.post('/', authenticateJWT, requireRole('SuperAdmin'), validateRequest(createConstraintSchema), controller.createConstraint);
 
-// PUT /api/v1/constraint/:id - Update constraint (SuperAdmin only)
-router.put(
-  '/:id',
-  authenticateJWT,
-  requireRole('SuperAdmin'),
-  validateRequest(updateConstraintSchema),
-  controller.updateConstraint
-);
-
-// DELETE /api/v1/constraint/:id - Hapus constraint (SuperAdmin only)
-router.delete(
-  '/:id',
-  authenticateJWT,
-  requireRole('SuperAdmin'),
-  controller.deleteConstraint
-);
-
-// DELETE /api/v1/constraint/range - Hapus constraint by range (SuperAdmin only)
-router.delete(
-  '/range/bulk',
-  authenticateJWT,
-  requireRole('SuperAdmin'),
-  validateRequest(deleteRangeSchema),
-  controller.deleteConstraintByRange
-);
+// DELETE /api/v1/constraint/:id - hapus halangan
+router.delete('/:id', authenticateJWT, requireRole('SuperAdmin'), validateRequest(idParamSchema, 'params'), controller.deleteConstraint);
 
 module.exports = router;

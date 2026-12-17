@@ -1,240 +1,64 @@
 /**
- * constraint.service.js - Service layer untuk constraint jadwal dosen
+ * constraint.service.js - halangan dosen.
+ *
+ * Aturan (revisi): dosen dianggap selalu tersedia untuk menguji. Admin hanya mencatat
+ * kapan dosen berhalangan: seharian (semua sesi) atau sesi tertentu, untuk satu tanggal
+ * atau rentang tanggal. Generate Jadwal dan Perubahan Jadwal melewati dosen pada jam itu.
  */
 const constraintRepo = require('../repositories/constraint.repository');
 const authRepository = require('../repositories/auth.repository');
 const sesiRepository = require('../repositories/sesi.repository');
 
-/** Saring sesiIds agar hanya berisi id yang ada di master dbo.Sesi. */
-async function saringSesiValid(sesiIds) {
-  if (!Array.isArray(sesiIds) || sesiIds.length === 0) return [];
-  const valid = new Set((await sesiRepository.getSesiList()).map((s) => s.id_sesi));
-  return [...new Set(sesiIds.map(Number))].filter((id) => valid.has(id));
+function galat(message, statusCode, errorCode) {
+  const e = new Error(message);
+  e.statusCode = statusCode;
+  e.errorCode = errorCode;
+  e.isOperational = true;
+  return e;
 }
 
-/** Pelanggaran UQ_JKD_nip_tanggal (SQL Server 2627/2601) -> 409 yang mudah dibaca. */
-function petakanErrorDuplikat(err) {
-  if (err && (err.number === 2627 || err.number === 2601)) {
-    const e = new Error('Dosen ini sudah memiliki constraint pada tanggal tersebut. Ubah baris yang sudah ada.');
-    e.statusCode = 409;
-    e.errorCode = 'ERR-CONSTRAINT-DUPLIKAT';
-    e.isOperational = true;
-    return e;
-  }
-  return err;
+async function getConstraintList(filters = {}) {
+  return constraintRepo.listHalangan({
+    nip: filters.nip || null,
+    tanggalAwal: filters.tanggalMulai || null,
+    tanggalAkhir: filters.tanggalAkhir || null,
+  });
 }
 
-/**
- * Simpan constraint jadwal kosong dosen
- */
 async function simpanConstraint(data, userEmail = 'system', ip = '127.0.0.1') {
-  // Validasi data
-  if (!data.nip || typeof data.nip !== 'string') {
-    const err = new Error('NIP dosen wajib diisi');
-    err.statusCode = 400;
-    err.errorCode = 'ERR-VAL-01';
-    err.isOperational = true;
-    throw err;
+  const dosen = await constraintRepo.dosenAda(data.nip);
+  if (!dosen) throw galat('Dosen tidak ditemukan', 404, 'ERR-DAT-01');
+
+  let sesiIds = [];
+  if (!data.seharian) {
+    const valid = new Set((await sesiRepository.getSesiList()).map((s) => s.id_sesi));
+    sesiIds = [...new Set(data.sesiIds.map(Number))].filter((id) => valid.has(id));
+    if (sesiIds.length === 0) throw galat('Pilih minimal satu sesi yang terhalang, atau pilih seharian', 422, 'ERR-VAL-02');
   }
 
-  if (!data.tanggal || !/^\d{4}-\d{2}-\d{2}$/.test(data.tanggal)) {
-    const err = new Error('Tanggal wajib berformat YYYY-MM-DD');
-    err.statusCode = 400;
-    err.errorCode = 'ERR-VAL-02';
-    err.isOperational = true;
-    throw err;
-  }
-
-  // Validasi sesiIds
-  if (!Array.isArray(data.sesiIds)) {
-    data.sesiIds = [];
-  }
-
-  // Hanya sesi yang terdaftar di master dbo.Sesi
-  data.sesiIds = await saringSesiValid(data.sesiIds);
-
-  // Jika status diblokir dan blokirSeharian, kosongkan sesiIds
-  if (data.statusKetersediaan === 'diblokir' && data.blokirSeharian) {
-    data.sesiIds = [];
-  }
-
-  // Simpan ke database
-  const result = await constraintRepo.simpanConstraint({
+  const id = await constraintRepo.createHalangan({
     nip: data.nip,
-    tanggal: data.tanggal,
-    sesiIds: data.sesiIds,
+    tanggalMulai: data.tanggal_mulai,
+    tanggalAkhir: data.tanggal_akhir,
+    seharian: data.seharian,
+    sesiIds,
+    alasan: data.alasan,
   });
 
-  // Log audit
-  await authRepository.logAudit(
-    userEmail,
-    'CONSTRAINT_CREATED',
-    ip,
-    {
-      nip: data.nip,
-      tanggal: data.tanggal,
-      jumlah_sesi: data.sesiIds.length,
-    }
-  );
-
-  return result;
+  await authRepository.logAudit(userEmail, 'HALANGAN_DOSEN_DIBUAT', ip, {
+    id_halangan: id, nip: data.nip, tanggal_mulai: data.tanggal_mulai, tanggal_akhir: data.tanggal_akhir,
+    seharian: data.seharian, sesi: sesiIds, alasan: data.alasan || null,
+  });
+  return constraintRepo.findById(id);
 }
 
-/**
- * Ambil daftar constraint dengan filter
- */
-async function getConstraintList(filters = {}) {
-  const list = await constraintRepo.getConstraintList(filters);
-
-  // Enrich dengan kepakaran dosen
-  const enriched = await Promise.all(
-    list.map(async (item) => {
-      const kepakaran = await constraintRepo.getDosenKepakaran(item.nip);
-      return {
-        ...item,
-        kepakaran: kepakaran.join(', ') || '-',
-        sesiIds: item.sesiList.map(s => s.sesi_id).filter(id => id !== null),
-      };
-    })
-  );
-
-  return enriched;
-}
-
-/**
- * Hapus constraint berdasarkan ID
- */
-async function hapusConstraint(idJadwalKosong, userEmail = 'system', ip = '127.0.0.1') {
-  if (!idJadwalKosong || !Number.isInteger(Number(idJadwalKosong))) {
-    const err = new Error('ID constraint tidak valid');
-    err.statusCode = 400;
-    err.errorCode = 'ERR-VAL-03';
-    err.isOperational = true;
-    throw err;
-  }
-
-  const deleted = await constraintRepo.hapusConstraint(Number(idJadwalKosong));
-
-  if (!deleted) {
-    const err = new Error('Constraint tidak ditemukan');
-    err.statusCode = 404;
-    err.errorCode = 'ERR-NOT-FOUND';
-    err.isOperational = true;
-    throw err;
-  }
-
-  // Log audit
-  await authRepository.logAudit(
-    userEmail,
-    'CONSTRAINT_DELETED',
-    ip,
-    { id_jadwal_kosong: idJadwalKosong }
-  );
-
+async function hapusConstraint(id, userEmail = 'system', ip = '127.0.0.1') {
+  const lama = await constraintRepo.findById(id);
+  if (!lama || !(await constraintRepo.deleteHalangan(id))) throw galat('Halangan dosen tidak ditemukan', 404, 'ERR-DAT-01');
+  await authRepository.logAudit(userEmail, 'HALANGAN_DOSEN_DIHAPUS', ip, {
+    id_halangan: id, nip: lama.nip, tanggal_mulai: lama.tanggal_mulai, tanggal_akhir: lama.tanggal_akhir,
+  });
   return { deleted: true };
 }
 
-/**
- * Update constraint
- */
-async function updateConstraint(idJadwalKosong, data, userEmail = 'system', ip = '127.0.0.1') {
-  if (!idJadwalKosong || !Number.isInteger(Number(idJadwalKosong))) {
-    const err = new Error('ID constraint tidak valid');
-    err.statusCode = 400;
-    err.errorCode = 'ERR-VAL-03';
-    err.isOperational = true;
-    throw err;
-  }
-
-  if (!data.tanggal || !/^\d{4}-\d{2}-\d{2}$/.test(data.tanggal)) {
-    const err = new Error('Tanggal wajib berformat YYYY-MM-DD');
-    err.statusCode = 400;
-    err.errorCode = 'ERR-VAL-02';
-    err.isOperational = true;
-    throw err;
-  }
-
-  // Validasi sesiIds
-  if (!Array.isArray(data.sesiIds)) {
-    data.sesiIds = [];
-  }
-
-  data.sesiIds = await saringSesiValid(data.sesiIds);
-
-  // Update di database
-  const result = await constraintRepo
-    .updateConstraint(Number(idJadwalKosong), {
-      tanggal: data.tanggal,
-      sesiIds: data.sesiIds,
-    })
-    .catch((err) => {
-      throw petakanErrorDuplikat(err);
-    });
-
-  if (result === null) {
-    const err = new Error('Constraint jadwal dosen tidak ditemukan');
-    err.statusCode = 404;
-    err.errorCode = 'ERR-DAT-01';
-    err.isOperational = true;
-    throw err;
-  }
-
-  // Log audit
-  await authRepository.logAudit(
-    userEmail,
-    'CONSTRAINT_UPDATED',
-    ip,
-    {
-      id_jadwal_kosong: idJadwalKosong,
-      tanggal: data.tanggal,
-      jumlah_sesi: data.sesiIds.length,
-    }
-  );
-
-  return result;
-}
-
-/**
- * Hapus semua constraint dalam rentang tanggal (untuk regenerate jadwal)
- */
-async function hapusConstraintByRange(tanggalMulai, tanggalAkhir, userEmail = 'system', ip = '127.0.0.1') {
-  if (!tanggalMulai || !/^\d{4}-\d{2}-\d{2}$/.test(tanggalMulai)) {
-    const err = new Error('Tanggal mulai wajib berformat YYYY-MM-DD');
-    err.statusCode = 400;
-    err.errorCode = 'ERR-VAL-02';
-    err.isOperational = true;
-    throw err;
-  }
-
-  if (!tanggalAkhir || !/^\d{4}-\d{2}-\d{2}$/.test(tanggalAkhir)) {
-    const err = new Error('Tanggal akhir wajib berformat YYYY-MM-DD');
-    err.statusCode = 400;
-    err.errorCode = 'ERR-VAL-02';
-    err.isOperational = true;
-    throw err;
-  }
-
-  const jumlahDihapus = await constraintRepo.hapusConstraintByTanggalRange(tanggalMulai, tanggalAkhir);
-
-  // Log audit
-  await authRepository.logAudit(
-    userEmail,
-    'CONSTRAINT_BULK_DELETE',
-    ip,
-    {
-      tanggalMulai,
-      tanggalAkhir,
-      jumlah_dihapus: jumlahDihapus,
-    }
-  );
-
-  return { deleted: jumlahDihapus };
-}
-
-module.exports = {
-  simpanConstraint,
-  getConstraintList,
-  hapusConstraint,
-  updateConstraint,
-  hapusConstraintByRange,
-};
+module.exports = { getConstraintList, simpanConstraint, hapusConstraint };

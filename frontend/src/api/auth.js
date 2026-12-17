@@ -51,7 +51,11 @@ export async function apiFetch(endpoint, options = {}) {
         const json = await response.json().catch(() => null);
 
         if (!response.ok) {
-            const errorMessage = json?.message || `Permintaan gagal dengan status ${response.status}`;
+            // 502/503/504 tanpa body JSON = backend tidak menjawab (mati atau sedang restart), bukan penolakan server
+            const tidakTerjangkau = !json && [502, 503, 504].includes(response.status);
+            const errorMessage = json?.message || (tidakTerjangkau
+                ? 'Server backend tidak menjawab (mungkin sedang dimuat ulang). Tunggu beberapa detik lalu coba lagi.'
+                : `Permintaan gagal dengan status ${response.status}`);
             const err = new Error(errorMessage);
             err.status = response.status;
             err.errorCode = json?.error_code;
@@ -258,6 +262,22 @@ export const authApi = {
         });
     },
 
+    /** Simpan jadwal hasil Preview Generate Jadwal (backend memeriksa ulang setiap baris). */
+    async simpanJadwalGenerate(jadwal) {
+        return await apiFetch('/jadwal/simpan', {
+            method: 'POST',
+            body: JSON.stringify({ jadwal })
+        });
+    },
+
+    /** "Hapus hasil generate": tanpa jenis = Sempro, Semhas, dan Sidang TA sekaligus. Data tetap di database. */
+    async arsipkanJadwal(jenis_sidang = null) {
+        return await apiFetch('/jadwal/arsip', {
+            method: 'POST',
+            body: JSON.stringify(jenis_sidang ? { jenis_sidang } : {})
+        });
+    },
+
     async getDokumenPendaftaranList({ jenis_sidang = '', jenis_dokumen = '', nim = '' } = {}) {
         const params = new URLSearchParams();
         if (jenis_sidang) params.set('jenis_sidang', jenis_sidang);
@@ -436,6 +456,7 @@ export const authApi = {
         });
     },
 
+    /** Catat halangan dosen: { nip, tanggal_mulai, tanggal_akhir, seharian, sesiIds, alasan } */
     async createConstraint(data) {
         return await apiFetch('/constraint', {
             method: 'POST',
@@ -443,23 +464,10 @@ export const authApi = {
         });
     },
 
-    async updateConstraint(idJadwalKosong, data) {
-        return await apiFetch(`/constraint/${encodeURIComponent(idJadwalKosong)}`, {
-            method: 'PUT',
-            body: JSON.stringify(data)
-        });
-    },
-
-    async deleteConstraint(idJadwalKosong) {
-        return await apiFetch(`/constraint/${encodeURIComponent(idJadwalKosong)}`, {
+    /** Hapus satu halangan dosen. */
+    async deleteConstraint(idHalangan) {
+        return await apiFetch(`/constraint/${encodeURIComponent(idHalangan)}`, {
             method: 'DELETE'
-        });
-    },
-
-    async deleteConstraintByRange(tanggal_mulai, tanggal_akhir) {
-        return await apiFetch('/constraint/range/bulk', {
-            method: 'DELETE',
-            body: JSON.stringify({ tanggal_mulai, tanggal_akhir })
         });
     }
 };

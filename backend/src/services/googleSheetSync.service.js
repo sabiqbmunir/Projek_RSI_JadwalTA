@@ -1,8 +1,8 @@
 /**
  * googleSheetSync.service.js - Service untuk sync data dari Google Sheets
  */
-const { ambilDataSheet, hitungRuangKosong } = require('../utils/googleSheets');
-const ruangKosongRepo = require('../repositories/ruangKosong.repository');
+const { ambilDataSheet, hitungPemakaianRuangan, str } = require('../utils/googleSheets');
+const pemakaianRepo = require('../repositories/pemakaianRuangan.repository');
 const authRepository = require('../repositories/auth.repository');
 
 // Config dari environment atau default.
@@ -38,18 +38,18 @@ async function syncJadwalKosongRuangan(options = {}) {
 
     console.log(`Berhasil mengambil ${rows.length} baris dari Google Sheets`);
 
-    // Step 2: Parse dan hitung ruang kosong
-    console.log('Menghitung ruang kosong dari data sheet...');
-    const dataRuangKosong = hitungRuangKosong(rows);
+    // Step 2: sel yang berisi (mata kuliah) = pemakaian ruangan (migrasi 22).
+    // Ruangan dianggap kosong kecuali ada pemakaian; sel kosong tidak perlu disimpan.
+    const { pemakaian, peringatan } = hitungPemakaianRuangan(rows);
+    const namaRuanganSheet = [];
+    for (const r of rows) {
+      if (str(r[0]).toLowerCase() === 'hari' && str(r[1]).toLowerCase() === 'sesi') {
+        for (let c = 2; c < r.length; c++) if (str(r[c])) namaRuanganSheet.push(str(r[c]));
+      }
+    }
 
-    console.log(`Ditemukan ${dataRuangKosong.length} slot ruang kosong`);
-
-    // Step 3: Simpan ke database (bahkan jika 0, untuk menghapus data lama)
-    console.log('Menyimpan ke database...');
-    const result = await ruangKosongRepo.simpanJadwalKosongRuangan(
-      dataRuangKosong,
-      { buatRuangBaru }
-    );
+    // Step 3: ganti pemakaian bersumber Sheets (pemakaian manual admin tidak disentuh)
+    const result = await pemakaianRepo.gantiImporSheets(pemakaian, { buatRuangBaru, namaRuanganSheet });
 
     // Step 4: Log audit
     await authRepository.logAudit(
@@ -57,20 +57,19 @@ async function syncJadwalKosongRuangan(options = {}) {
       'SYNC_GOOGLE_SHEETS',
       ip,
       {
-        total_slot: dataRuangKosong.length,
+        total_slot: pemakaian.length,
+        peringatan,
         dimasukkan: result.dimasukkan,
         ruang_tidak_cocok: result.ruangTidakCocok.length,
         ruang_baru: result.ruangBaru.length,
       }
     );
 
-    console.log('Sync selesai:', result);
-
     return {
       success: true,
-      message: dataRuangKosong.length === 0 
-        ? 'Tidak ada ruang kosong ditemukan di Google Sheets (data lama telah dihapus)'
-        : `Berhasil sync ${result.dimasukkan} slot ruang kosong dari Google Sheets`,
+      message: `Berhasil mengimpor ${result.dimasukkan} pemakaian ruangan (jadwal kuliah) dari Google Sheets.`
+        + (peringatan.length ? ` Perhatian: ${peringatan.join(' ')}` : ''),
+      peringatan,
       ...result,
     };
   } catch (error) {

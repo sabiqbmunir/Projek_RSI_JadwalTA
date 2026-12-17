@@ -193,8 +193,85 @@ function hitungRuangKosong(rows) {
   return hasil;
 }
 
+/**
+ * Pemakaian ruangan dari sheet (migrasi 22): sel yang BERISI teks (mis. nama mata kuliah) = ruangan
+ * dipakai pada hari & sesi itu. Sesi berurutan dengan isi sel yang sama digabung menjadi satu rentang jam.
+ *
+ * @returns {{pemakaian: Array<{ruang, hari, jam_mulai, jam_akhir, keterangan}>, peringatan: string[]}}
+ */
+const keMenitSheet = (hhmm) => {
+  const [h, m] = String(hhmm || '').split(':').map(Number);
+  return (h || 0) * 60 + (m || 0);
+};
+
+function hitungPemakaianRuangan(rows) {
+  const jam = parseJamSesi(rows);
+  const pemakaian = [];
+  const peringatan = [];
+  const hariTerlihat = new Set();
+  const hariTerbaca = new Set();
+  let ruang = [];
+  let baris = [];
+  let hari = null;
+
+  const flush = () => {
+    for (const { idx, nama } of ruang) {
+      let aktif = null; // pemakaian yang sedang digabung
+      const urut = [...baris].sort((a, b) => (a.hari === b.hari ? a.sesi - b.sesi : 0));
+      for (const b of urut) {
+        const tabel = b.hari.toLowerCase().startsWith('jum') ? jam.jumat : jam.reguler;
+        const j = tabel[b.sesi];
+        const isi = str(b.row[idx]);
+        if (!j || isi === '') {
+          aktif = null;
+          continue;
+        }
+        // Digabung hanya bila sesi bersambung (jeda <= 10 menit, bukan melewati istirahat)
+        const bersambung = aktif && keMenitSheet(j.mulai) - keMenitSheet(aktif.jam_akhir) <= 10;
+        if (aktif && aktif.hari === b.hari && aktif.keterangan === isi && aktif.sesiAkhir === b.sesi - 1 && bersambung) {
+          aktif.jam_akhir = j.akhir;
+          aktif.sesiAkhir = b.sesi;
+        } else {
+          aktif = { ruang: nama, hari: b.hari, jam_mulai: j.mulai, jam_akhir: j.akhir, keterangan: isi, sesiAkhir: b.sesi };
+          pemakaian.push(aktif);
+        }
+      }
+    }
+    baris = [];
+  };
+
+  for (const r of rows) {
+    if (str(r[0]).toLowerCase() === 'hari' && str(r[1]).toLowerCase() === 'sesi') {
+      flush();
+      ruang = [];
+      for (let c = 2; c < r.length; c++) if (str(r[c])) ruang.push({ idx: c, nama: str(r[c]) });
+      hari = null;
+      continue;
+    }
+    const a = str(r[0]);
+    if (HARI.includes(a.toLowerCase())) {
+      hari = a;
+      hariTerlihat.add(a);
+    }
+    const sesi = str(r[1]);
+    if (hari && /^\d+$/.test(sesi)) {
+      baris.push({ hari, sesi: Number(sesi), row: r });
+      hariTerbaca.add(hari);
+    }
+  }
+  flush();
+
+  for (const h of hariTerlihat) {
+    if (!hariTerbaca.has(h)) {
+      peringatan.push(`Blok hari ${h} di Google Sheets tidak punya nomor sesi, sehingga isinya tidak terbaca. Ruangan dianggap kosong pada hari ${h}.`);
+    }
+  }
+  return { pemakaian: pemakaian.map(({ sesiAkhir, ...p }) => p), peringatan };
+}
+
 module.exports = {
   ambilDataSheet,
+  hitungPemakaianRuangan,
   hitungRuangKosong,
   parseJamSesi,
   str,

@@ -4,8 +4,7 @@
 const { getPool, getSql } = require('../config/database');
 const { normalisasiKepakaran } = require('../utils/kepakaran');
 const sesiRepository = require('./sesi.repository');
-const { keMenit } = sesiRepository;
-const { STATUS_SIDANG, PROGRESS_STATUS_BY_JENIS } = require('../utils/statusSidang');
+const { STATUS_SIDANG, PROGRESS_STATUS_BY_JENIS, isFinalStatus } = require('../utils/statusSidang');
 
 const normalisasiJenis = (v) => {
   const s = String(v || '').toLowerCase().replace(/[^a-z]/g, '');
@@ -14,6 +13,48 @@ const normalisasiJenis = (v) => {
   if (s.includes('tugasakhir') || s.includes('sidangta') || s.includes('sidangakhir') || s === 'ta') return 'Sidang TA';
   return null;
 };
+
+const { layakDijadwalkan, JENIS_SIDANG } = require('../utils/kelayakanSidang');
+const { petaHalangan } = require('../utils/halangan');
+const { petaPemakaian } = require('../utils/pemakaianRuangan');
+const pemakaianRuanganRepository = require('./pemakaianRuangan.repository');
+const constraintRepository = require('./constraint.repository');
+
+/**
+ * Jadwal aktif yang belum selesai: tahapnya belum diputuskan (Lulus / Tidak Lulus) dan belum ada nilai.
+ * Jadwal seperti ini mengunci Generate untuk jenis sidangnya sampai admin menekan "Hapus Hasil Generate".
+ * @param {string} j  alias tabel Jadwal   @param {string} ss alias tabel Status_Sidang
+ */
+const SYARAT_BELUM_SELESAI = (j, ss) => `
+  ISNULL(${ss}.[status], N'') NOT LIKE N'Lulus %'
+  AND ISNULL(${ss}.[status], N'') NOT LIKE N'Tidak Lulus %'
+  AND NOT EXISTS (
+    SELECT 1 FROM dbo.Nilai n JOIN dbo.Detail_Nilai dn ON dn.id_nilai = n.id_nilai
+    WHERE n.nim = ${j}.nim
+      AND dn.jenis_nilai = CASE ${j}.jenis_sidang WHEN N'Sidang TA' THEN N'Sidang Akhir' ELSE ${j}.jenis_sidang END)`;
+
+function galatGenerateTerkunci() {
+  const e = new Error('Jadwal hasil generate sebelumnya masih ada. Klik "Hapus Hasil Generate" dulu sebelum generate lagi.');
+  e.statusCode = 409;
+  e.errorCode = 'ERR-JADWAL-TERKUNCI';
+  e.isOperational = true;
+  return e;
+}
+
+/**
+ * Jumlah jadwal aktif yang belum selesai (0 = Generate boleh dijalankan).
+ * Tanpa jenisSidang: semua jenis (Generate Jadwal berlaku untuk Sempro, Semhas, dan Sidang TA sekaligus).
+ */
+async function hitungJadwalBelumSelesai(jenisSidang = null, tx = null) {
+  const sql = getSql();
+  const req = tx ? new sql.Request(tx) : (await getPool()).request();
+  const res = await req.input('jenis', sql.NVarChar(20), jenisSidang).query(`
+    SELECT COUNT(*) AS n
+    FROM dbo.Jadwal j
+    LEFT JOIN dbo.Status_Sidang ss ON ss.nim = j.nim AND ss.jenis_sidang = j.jenis_sidang
+    WHERE (@jenis IS NULL OR j.jenis_sidang = @jenis) AND j.diarsipkan = 0 AND ${SYARAT_BELUM_SELESAI('j', 'ss')}`);
+  return res.recordset[0].n;
+}
 
 const tglStr = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d || '').slice(0, 10));
 
@@ -29,7 +70,7 @@ const formatTimeShort = (val) => {
  * Sesi diambil dari master dbo.Sesi sehingga jam sesi selalu sama untuk constraint dosen,
  * pengecekan ruangan, dan jadwal yang disimpan.
  */
-async function ambilData({ tanggalAwal, tanggalAkhir }) {
+async function ambilData({ tanggalAwal, tanggalAkhir, jenisSidang }) {
   const sql = getSql();
   const pool = await getPool();
   const q = (text, params = {}) => {
@@ -39,49 +80,40 @@ async function ambilData({ tanggalAwal, tanggalAkhir }) {
   };
 
   // Hanya mahasiswa dengan berkas pendaftaran berstatus 'approve' yang boleh dijadwalkan
-  const [mhs, jadwalAda, pemb, dsn, kpk, rng, kosong, kosongRuangan, terpakai, sesi] = await Promise.all([
-    q(`SELECT m.nim, m.nama, bp.jenis_sidang, bp.[status] AS status_berkas, t.topik
+  const [mhs, jadwalAda, pemb, dsn, kpk, rng, halangan, pemakaian, terpakai, sesi] = await Promise.all([
+    // Status berkas & Status_Sidang ketiga tahap; syaratnya dicek di utils/kelayakanSidang.js
+    q(`SELECT m.nim, m.nama, tp.topik,
+              s1.[status] AS st_sempro, s2.[status] AS st_semhas, s3.[status] AS st_ta,
+              CASE WHEN EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran_Sempro b WHERE b.nim = m.nim) THEN 1 ELSE 0 END AS ada_sempro,
+              CASE WHEN EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran_Semhas b WHERE b.nim = m.nim) THEN 1 ELSE 0 END AS ada_semhas,
+              CASE WHEN EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran_SidangTA b WHERE b.nim = m.nim) THEN 1 ELSE 0 END AS ada_ta,
+              CASE WHEN EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran_Sempro b
+                                WHERE b.nim = m.nim AND LOWER(LTRIM(RTRIM(ISNULL(b.[status], '')))) = 'approve') THEN 1 ELSE 0 END AS ok_sempro,
+              CASE WHEN EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran_Semhas b
+                                WHERE b.nim = m.nim AND LOWER(LTRIM(RTRIM(ISNULL(b.[status], '')))) = 'approve') THEN 1 ELSE 0 END AS ok_semhas,
+              CASE WHEN EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran_SidangTA b
+                                WHERE b.nim = m.nim AND LOWER(LTRIM(RTRIM(ISNULL(b.[status], '')))) = 'approve') THEN 1 ELSE 0 END AS ok_ta
        FROM dbo.Mahasiswa m
-       INNER JOIN (
-           SELECT id_berkas, nim, [status], CAST(N'Sempro' AS NVARCHAR(20)) AS jenis_sidang, 1 AS sort_order
-           FROM dbo.Berkas_Pendaftaran_Sempro
-           UNION ALL
-           SELECT id_berkas, nim, [status], CAST(N'Semhas' AS NVARCHAR(20)) AS jenis_sidang, 2 AS sort_order
-           FROM dbo.Berkas_Pendaftaran_Semhas
-           UNION ALL
-           SELECT id_berkas, nim, [status], CAST(N'Sidang TA' AS NVARCHAR(20)) AS jenis_sidang, 3 AS sort_order
-           FROM dbo.Berkas_Pendaftaran_SidangTA
-       ) bp ON bp.nim = m.nim
-       LEFT JOIN dbo.Topik_Skripsi t ON t.nim = m.nim
-       WHERE LOWER(LTRIM(RTRIM(ISNULL(bp.[status], '')))) = 'approve'
-         -- Semhas & Sidang TA hanya boleh dijadwalkan jika mahasiswa sudah Lulus Sidang Sempro
-         AND (
-           bp.jenis_sidang = N'Sempro'
-           OR EXISTS (
-             SELECT 1 FROM dbo.Status_Sidang ss
-             WHERE ss.nim = m.nim AND ss.jenis_sidang = N'Sempro' AND ss.[status] = N'Lulus Sidang Sempro'
-           )
-         )
-       ORDER BY m.nim ASC, bp.sort_order ASC, bp.id_berkas ASC`),
-    q(`SELECT nim, jenis_sidang FROM dbo.Jadwal`),
+       LEFT JOIN dbo.Status_Sidang s1 ON s1.nim = m.nim AND s1.jenis_sidang = N'Sempro'
+       LEFT JOIN dbo.Status_Sidang s2 ON s2.nim = m.nim AND s2.jenis_sidang = N'Semhas'
+       LEFT JOIN dbo.Status_Sidang s3 ON s3.nim = m.nim AND s3.jenis_sidang = N'Sidang TA'
+       OUTER APPLY (SELECT TOP 1 t.topik FROM dbo.Topik_Skripsi t WHERE t.nim = m.nim) tp
+       ORDER BY m.nim ASC`),
+    q(`SELECT j.nim, j.jenis_sidang FROM dbo.Jadwal j
+       LEFT JOIN dbo.Status_Sidang ss ON ss.nim = j.nim AND ss.jenis_sidang = j.jenis_sidang
+       WHERE j.diarsipkan = 0 AND ISNULL(ss.[status], N'') NOT LIKE N'Tidak Lulus %'`),
     q(`SELECT nim, nip FROM dbo.Pembimbing WHERE [status] = N'Disetujui' ORDER BY tanggal_pengajuan, nip`),
     q(`SELECT nip, nama FROM dbo.Dosen`),
     q(`SELECT nip, kepakaran FROM dbo.Dosen_Kepakaran`),
     q(`SELECT id_ruangan, nama_ruangan FROM dbo.Ruangan ORDER BY id_ruangan`),
-    q(`SELECT d.nip, d.hari_tanggal, s.id_sesi
-       FROM dbo.Jadwal_Kosong_Dosen d
-       JOIN dbo.Jadwal_Kosong_Sesi s ON s.id_jadwal_kosong = d.id_jadwal_kosong
-       WHERE d.hari_tanggal BETWEEN CAST(@a AS DATE) AND CAST(@b AS DATE)`,
-      { a: tanggalAwal, b: tanggalAkhir }),
-    // Pola kosong MINGGUAN ruangan (hasil sync Google Sheets): berlaku untuk rentang tanggal mana pun
-    q(`SELECT id_ruangan, hari,
-              CONVERT(VARCHAR(5), jam_mulai, 108) AS jam_mulai,
-              CONVERT(VARCHAR(5), jam_selesai, 108) AS jam_selesai
-       FROM dbo.Jadwal_Kosong_Ruangan`),
+    // Halangan dosen (migrasi 21): dosen dianggap tersedia kecuali berhalangan
+    constraintRepository.listHalangan({ tanggalAwal, tanggalAkhir }),
+    // Pemakaian ruangan (migrasi 22): ruangan kosong kecuali dipakai (impor Sheets / input admin)
+    pemakaianRuanganRepository.list({ tanggalAwal, tanggalAkhir }),
     q(`SELECT j.id_ruangan, j.tanggal, j.id_sesi, mg.nip
        FROM dbo.Jadwal j
        LEFT JOIN dbo.Menguji mg ON mg.id_jadwal = j.id_jadwal
-       WHERE j.tanggal BETWEEN CAST(@a AS DATE) AND CAST(@b AS DATE)`,
+       WHERE j.diarsipkan = 0 AND j.tanggal BETWEEN CAST(@a AS DATE) AND CAST(@b AS DATE)`,
       { a: tanggalAwal, b: tanggalAkhir }),
     sesiRepository.getSesiList(),
   ]);
@@ -91,26 +123,31 @@ async function ambilData({ tanggalAwal, tanggalAkhir }) {
   const pembMap = new Map();
   pemb.recordset.forEach((r) => pembMap.set(r.nim, [...(pembMap.get(r.nim) || []), r.nip]));
 
-  const seenCandidates = new Set();
-  const mahasiswa = mhs.recordset
-    .map((m) => ({
+  // Satu mahasiswa paling banyak layak untuk satu jenis (syaratnya saling eksklusif).
+  // jenisSidang diisi = hanya jenis itu; kosong = semua jenis (Generate Jadwal).
+  const daftarJenis = jenisSidang ? [jenisSidang] : JENIS_SIDANG;
+  const mahasiswa = [];
+  for (const m of mhs.recordset) {
+    const kondisi = {
+      status: { Sempro: m.st_sempro, Semhas: m.st_semhas, 'Sidang TA': m.st_ta },
+      berkas: {
+        Sempro: { ada: Boolean(m.ada_sempro), approve: Boolean(m.ok_sempro) },
+        Semhas: { ada: Boolean(m.ada_semhas), approve: Boolean(m.ok_semhas) },
+        'Sidang TA': { ada: Boolean(m.ada_ta), approve: Boolean(m.ok_ta) },
+      },
+    };
+    const jenis = daftarJenis.find((j) => !sudah.has(`${m.nim}|${j}`) && layakDijadwalkan(j, kondisi));
+    if (!jenis) continue;
+    // Topik kosong/tidak dikenali tetap masuk, supaya muncul di daftar gagal beserta alasannya
+    mahasiswa.push({
       nim: m.nim,
       nama: m.nama,
-      jenis_sidang: normalisasiJenis(m.jenis_sidang),
+      jenis_sidang: jenis,
       kepakaran: normalisasiKepakaran(m.topik),
       pembimbing: pembMap.get(m.nim) || [],
       topik: m.topik,
-    }))
-    .filter((m) => {
-      if (!m.jenis_sidang) return false;
-      // Mahasiswa wajib punya topik kepakaran di Topik_Skripsi
-      if (!m.topik || m.topik.trim() === '') return false;
-      const key = `${m.nim}|${m.jenis_sidang}`;
-      // Satu mahasiswa hanya dijadwalkan sekali per proses generate (tahap paling awal didahulukan)
-      if (sudah.has(key) || seenCandidates.has(m.nim)) return false;
-      seenCandidates.add(m.nim);
-      return true;
     });
+  }
 
   const kpkMap = new Map();
   kpk.recordset.forEach((r) => kpkMap.set(r.nip, [...(kpkMap.get(r.nip) || []), r.kepakaran]));
@@ -120,25 +157,15 @@ async function ambilData({ tanggalAwal, tanggalAkhir }) {
     kepakaran: kpkMap.get(d.nip) || [],
   }));
 
-  // Ketersediaan dosen: "nip|tanggal" -> Set<id_sesi>
-  const ketersediaan = new Map();
-  kosong.recordset.forEach((r) => {
-    const key = `${r.nip}|${tglStr(r.hari_tanggal)}`;
-    if (!ketersediaan.has(key)) ketersediaan.set(key, new Set());
-    ketersediaan.get(key).add(Number(r.id_sesi));
-  });
+  // Halangan dosen per tanggal: "nip|tanggal" -> {semua, sesi}
+  const tanggalList = [];
+  for (let d = new Date(`${tanggalAwal}T00:00:00Z`); tglStr(d) <= tanggalAkhir; d.setUTCDate(d.getUTCDate() + 1)) {
+    tanggalList.push(tglStr(d));
+  }
+  const halanganDosen = petaHalangan(halangan, tanggalList);
 
-  // Ketersediaan ruangan: "id_ruangan|NamaHari" -> [[mulai, selesai], ...] (menit)
-  const perHari = new Map();
-  kosongRuangan.recordset.forEach((r) => {
-    const mulai = keMenit(r.jam_mulai);
-    const selesai = keMenit(r.jam_selesai);
-    if (selesai <= mulai) return;
-    const key = `${r.id_ruangan}|${r.hari}`;
-    if (!perHari.has(key)) perHari.set(key, []);
-    perHari.get(key).push([mulai, selesai]);
-  });
-  const ketersediaanRuangan = { adaData: kosongRuangan.recordset.length > 0, perHari };
+  // Pemakaian ruangan per id_ruangan (utils/pemakaianRuangan.js)
+  const pemakaianRuangan = petaPemakaian(pemakaian);
 
   // Slot yang sudah terpakai jadwal tersimpan
   const ruanganTerpakai = new Set();
@@ -154,8 +181,8 @@ async function ambilData({ tanggalAwal, tanggalAkhir }) {
     dosen,
     ruangan: rng.recordset,
     sesi,
-    ketersediaan,
-    ketersediaanRuangan,
+    halanganDosen,
+    pemakaianRuangan,
     ruanganTerpakai,
     dosenTerpakai,
   };
@@ -176,12 +203,11 @@ async function ambilData({ tanggalAwal, tanggalAkhir }) {
  */
 async function simpanJadwal(daftarJadwal) {
   const sql = getSql();
-  const pool = await getPool();
-  const tx = new sql.Transaction(pool);
+  const transaksi = require('../utils/transaksi');
   const disimpan = [];
   const dilewati = [];
-  await tx.begin();
-  try {
+  // Satu transaksi: commit bila semua berhasil, rollback bila ada error
+  return transaksi.jalankanTransaksi(async (tx) => {
     const lockRes = await new sql.Request(tx).query(`
       DECLARE @rc INT;
       EXEC @rc = sp_getapplock @Resource = 'jadwal_generate', @LockMode = 'Exclusive',
@@ -196,6 +222,9 @@ async function simpanJadwal(daftarJadwal) {
       throw e;
     }
 
+    // Generate per jenis terkunci selama hasil generate sebelumnya belum dihapus
+    if ((await hitungJadwalBelumSelesai(null, tx)) > 0) throw galatGenerateTerkunci();
+
     for (const j of daftarJadwal) {
       const cekReq = new sql.Request(tx)
         .input('nim', sql.VarChar(15), j.nim)
@@ -209,14 +238,16 @@ async function simpanJadwal(daftarJadwal) {
       });
       const cek = await cekReq.query(`
         SELECT
+          CASE WHEN EXISTS (SELECT 1 FROM dbo.Jadwal jx WITH (UPDLOCK, HOLDLOCK)
+                            LEFT JOIN dbo.Status_Sidang sx ON sx.nim = jx.nim AND sx.jenis_sidang = jx.jenis_sidang
+                            WHERE jx.nim = @nim AND jx.jenis_sidang = @jenis AND jx.diarsipkan = 0
+                              AND ISNULL(sx.[status], N'') NOT LIKE N'Tidak Lulus %') THEN 1 ELSE 0 END AS mhs_ada,
           CASE WHEN EXISTS (SELECT 1 FROM dbo.Jadwal WITH (UPDLOCK, HOLDLOCK)
-                            WHERE nim = @nim AND jenis_sidang = @jenis) THEN 1 ELSE 0 END AS mhs_ada,
-          CASE WHEN EXISTS (SELECT 1 FROM dbo.Jadwal WITH (UPDLOCK, HOLDLOCK)
-                            WHERE id_ruangan = @ruang AND tanggal = CAST(@tgl AS DATE) AND id_sesi = @sesi)
+                            WHERE id_ruangan = @ruang AND tanggal = CAST(@tgl AS DATE) AND id_sesi = @sesi AND diarsipkan = 0)
                THEN 1 ELSE 0 END AS ruang_bentrok,
           (SELECT TOP 1 mg.nip FROM dbo.Jadwal jj
              JOIN dbo.Menguji mg ON mg.id_jadwal = jj.id_jadwal
-            WHERE jj.tanggal = CAST(@tgl AS DATE) AND jj.id_sesi = @sesi
+            WHERE jj.tanggal = CAST(@tgl AS DATE) AND jj.id_sesi = @sesi AND jj.diarsipkan = 0
               AND mg.nip IN (${nipParams.length > 0 ? nipParams.join(', ') : 'NULL'})) AS dosen_bentrok
       `);
       const c = cek.recordset[0];
@@ -240,7 +271,17 @@ async function simpanJadwal(daftarJadwal) {
         .input('jenis', sql.NVarChar(20), j.jenis_sidang)
         .input('status', sql.NVarChar(50), PROGRESS_STATUS_BY_JENIS[j.jenis_sidang] || STATUS_SIDANG.BELUM)
         .query(`IF NOT EXISTS (SELECT 1 FROM dbo.Status_Sidang WHERE nim = @nim AND jenis_sidang = @jenis)
-                  INSERT INTO dbo.Status_Sidang (nim, jenis_sidang, [status]) VALUES (@nim, @jenis, @status)`);
+                  INSERT INTO dbo.Status_Sidang (nim, jenis_sidang, [status]) VALUES (@nim, @jenis, @status);
+
+                -- Sidang ulang: jadwal lama yang Tidak Lulus diarsipkan, tahapnya kembali "Sedang Mengikuti"
+                IF EXISTS (SELECT 1 FROM dbo.Status_Sidang WHERE nim = @nim AND jenis_sidang = @jenis
+                             AND [status] LIKE N'Tidak Lulus %')
+                BEGIN
+                  UPDATE dbo.Jadwal SET diarsipkan = 1, tanggal_arsip = DATEADD(HOUR, 7, SYSUTCDATETIME())
+                  WHERE nim = @nim AND jenis_sidang = @jenis AND diarsipkan = 0;
+                  UPDATE dbo.Status_Sidang SET [status] = @status, tanggal_diperbarui = SYSDATETIME()
+                  WHERE nim = @nim AND jenis_sidang = @jenis;
+                END`);
 
       const r = await new sql.Request(tx)
         .input('nim', sql.VarChar(15), j.nim)
@@ -258,17 +299,14 @@ async function simpanJadwal(daftarJadwal) {
           .input('id', sql.Int, j.id_jadwal)
           .input('nip', sql.VarChar(25), nip)
           .input('peran', sql.NVarChar(20), idx < jumlahPembimbing ? 'Pembimbing' : 'Penguji')
-          .input('urutan', sql.TinyInt, idx + 1)
+          // Pembimbing urutan 1..n; penguji diisi dari urutan 4 ke bawah (Sempro/Semhas: 1, 3, 4; Sidang TA: 1-4)
+          .input('urutan', sql.TinyInt, idx < jumlahPembimbing ? idx + 1 : 4 - (j.dosen.length - 1 - idx))
           .query(`INSERT INTO dbo.Menguji (id_jadwal, nip, peran, urutan) VALUES (@id, @nip, @peran, @urutan)`);
       }
       disimpan.push(j);
     }
-    await tx.commit();
     return { disimpan, dilewati };
-  } catch (e) {
-    await tx.rollback().catch(() => {}); // jangan sampai menutupi error asli
-    throw e;
-  }
+  });
 }
 
 /** Ambil daftar jadwal tersimpan beserta penguji dari database. */
@@ -277,7 +315,8 @@ async function getJadwalList({ jenisSidang = null, nip = null, nim = null } = {}
   const pool = await getPool();
   const req = pool.request();
 
-  const where = [];
+  // Jadwal yang diarsipkan ("hapus hasil generate") tidak ditampilkan untuk peran apa pun
+  const where = ['j.diarsipkan = 0'];
   if (jenisSidang) {
     req.input('jenis', sql.NVarChar(20), jenisSidang);
     where.push('j.jenis_sidang = @jenis');
@@ -308,9 +347,16 @@ async function getJadwalList({ jenisSidang = null, nip = null, nim = null } = {}
       d.nip AS penguji_nip,
       d.nama AS penguji_nama,
       mg.peran,
-      mg.urutan
+      mg.urutan,
+      ss.[status] AS status_tahap,
+      CASE WHEN EXISTS (
+        SELECT 1 FROM dbo.Nilai n JOIN dbo.Detail_Nilai dn ON dn.id_nilai = n.id_nilai
+        WHERE n.nim = j.nim
+          AND dn.jenis_nilai = CASE j.jenis_sidang WHEN N'Sidang TA' THEN N'Sidang Akhir' ELSE j.jenis_sidang END
+      ) THEN 1 ELSE 0 END AS ada_nilai
     FROM dbo.Jadwal j
     JOIN dbo.Mahasiswa mhs ON mhs.nim = j.nim
+    LEFT JOIN dbo.Status_Sidang ss ON ss.nim = j.nim AND ss.jenis_sidang = j.jenis_sidang
     JOIN dbo.Ruangan r ON r.id_ruangan = j.id_ruangan
     JOIN dbo.Sesi s ON s.id_sesi = j.id_sesi
     LEFT JOIN dbo.Menguji mg ON mg.id_jadwal = j.id_jadwal
@@ -334,6 +380,9 @@ async function getJadwalList({ jenisSidang = null, nip = null, nim = null } = {}
         nama_ruangan: row.nama_ruangan,
         nim: row.nim,
         nama_mahasiswa: row.nama_mahasiswa,
+        status_tahap: row.status_tahap,
+        // Sudah dinilai atau sudah diputuskan kelulusannya: jadwal tidak bisa diubah lagi
+        terkunci: isFinalStatus(row.status_tahap) || Boolean(row.ada_nilai),
         penguji_list: [],
       });
     }
@@ -356,4 +405,58 @@ async function getJadwalList({ jenisSidang = null, nip = null, nim = null } = {}
   }));
 }
 
-module.exports = { ambilData, simpanJadwal, getJadwalList };
+/**
+ * "Hapus hasil generate" tanpa menghapus data (semua jenis, atau satu jenis bila disebut).
+ * SEMUA jadwal aktif diberi tanda arsip dalam SATU transaksi, termasuk yang sudah dinilai atau
+ * sudah diputuskan kelulusannya: tidak tampil lagi untuk peran apa pun dan tidak dihitung bentrok.
+ * Nilai (Detail_Nilai) dan Status_Sidang tidak diubah.
+ * @returns {Promise<{diarsipkan:number, tersisa:number}>}
+ */
+async function arsipkanJadwal({ jenisSidang = null, userEmail = 'system', ip = '127.0.0.1' }) {
+  // dimuat di sini agar tidak saling require saat modul dimuat
+  const transaksi = require('../utils/transaksi');
+  const { kunciPenjadwalan } = require('./perubahanJadwal.repository');
+  const sql = getSql();
+
+  return transaksi.jalankanTransaksi(async (tx) => {
+    await kunciPenjadwalan(tx);
+    const res = await new sql.Request(tx)
+      .input('jenis', sql.NVarChar(20), jenisSidang)
+      .input('email', sql.NVarChar(150), userEmail)
+      .input('ip', sql.NVarChar(45), ip || '127.0.0.1')
+      .query(`
+        CREATE TABLE #arsip (id_jadwal INT PRIMARY KEY);
+
+        UPDATE j
+        SET diarsipkan = 1, tanggal_arsip = DATEADD(HOUR, 7, SYSUTCDATETIME())
+        OUTPUT inserted.id_jadwal INTO #arsip (id_jadwal)
+        FROM dbo.Jadwal j WITH (UPDLOCK, HOLDLOCK)
+        LEFT JOIN dbo.Status_Sidang ss ON ss.nim = j.nim AND ss.jenis_sidang = j.jenis_sidang
+        WHERE (@jenis IS NULL OR j.jenis_sidang = @jenis) AND j.diarsipkan = 0;
+
+        -- Pengajuan perubahan yang masih menunggu ikut ditutup (bila migrasi 15 sudah dipasang)
+        IF COL_LENGTH('dbo.Reschedule', 'status') IS NOT NULL
+          EXEC(N'UPDATE r SET [status] = N''Ditolak'',
+                     catatan_admin = N''Jadwal dihapus dari tampilan (hasil generate dihapus admin).'',
+                     tanggal_keputusan = DATEADD(HOUR, 7, SYSUTCDATETIME())
+                 FROM dbo.Reschedule r JOIN #arsip a ON a.id_jadwal = r.id_jadwal
+                 WHERE r.[status] = N''Menunggu''');
+
+        DECLARE @jumlah INT = (SELECT COUNT(*) FROM #arsip);
+        IF @jumlah > 0
+          INSERT INTO dbo.Log_audit (user_email, jenis_aksi, tabel_target, id_target, old_values, new_values, alamat_ip)
+          VALUES (@email, 'JADWAL_DIARSIPKAN', N'Jadwal', ISNULL(@jenis, N'Semua jenis'), NULL,
+                  (SELECT ISNULL(@jenis, N'Semua jenis') AS jenis_sidang, @jumlah AS jumlah,
+                          JSON_QUERY(N'[' + (SELECT STRING_AGG(CAST(id_jadwal AS NVARCHAR(MAX)), N',') FROM #arsip) + N']') AS id_jadwal
+                   FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
+                  @ip);
+
+        SELECT @jumlah AS diarsipkan,
+               (SELECT COUNT(*) FROM dbo.Jadwal WHERE (@jenis IS NULL OR jenis_sidang = @jenis) AND diarsipkan = 0) AS tersisa;
+        DROP TABLE #arsip;
+      `);
+    return res.recordset[0];
+  });
+}
+
+module.exports = { ambilData, simpanJadwal, getJadwalList, arsipkanJadwal, hitungJadwalBelumSelesai, galatGenerateTerkunci };

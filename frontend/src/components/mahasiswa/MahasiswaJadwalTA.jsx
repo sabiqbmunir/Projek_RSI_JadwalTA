@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
 import { ChevronsUpDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { useJadwalRekognisi } from "../RekognisiShared.jsx";
+import JadwalRekognisiMahasiswa from "./JadwalRekognisiMahasiswa.jsx";
 
 const PER_PAGE = 8;
 
@@ -17,6 +19,8 @@ const dash = (v) => (v === undefined || v === null || v === "" ? "-" : v);
 export default function MahasiswaJadwalTA({ jadwalList = [], jadwalLoading = false }) {
   const [tab, setTab] = useState("seminar");
   const [page, setPage] = useState(1);
+  // Jadwal penilaian rekognisi (dosen penilai + deadline) ikut tampil di halaman Jadwal TA
+  const rekognisi = useJadwalRekognisi();
 
   const TABS = useMemo(() => {
     const mapRow = (item) => ({
@@ -197,6 +201,10 @@ export default function MahasiswaJadwalTA({ jadwalList = [], jadwalLoading = fal
           </nav>
         </div>
       </div>
+
+      {(rekognisi.loading || rekognisi.error || rekognisi.rows.length > 0) && (
+        <JadwalRekognisiMahasiswa rows={rekognisi.rows} loading={rekognisi.loading} error={rekognisi.error} />
+      )}
     </div>
   );
 }

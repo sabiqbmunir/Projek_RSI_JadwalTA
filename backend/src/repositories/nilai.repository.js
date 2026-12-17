@@ -43,13 +43,14 @@ class NilaiRepository {
         const req = pool.request();
         req.input('st_belum', sql.NVarChar(50), STATUS_SIDANG.BELUM);
         req.input('st_sempro', sql.NVarChar(50), PROGRESS_STATUS_BY_JENIS.Sempro);
+        req.input('st_semhas', sql.NVarChar(50), PROGRESS_STATUS_BY_JENIS.Semhas);
         req.input('st_ta', sql.NVarChar(50), PROGRESS_STATUS_BY_JENIS['Sidang TA']);
 
         await req.query(`
             INSERT INTO dbo.Status_Sidang (nim, jenis_sidang, [status])
             SELECT m.nim, js.jenis_sidang, @st_belum
             FROM dbo.Mahasiswa m
-            CROSS JOIN (VALUES (N'Sempro'), (N'Sidang TA')) AS js(jenis_sidang)
+            CROSS JOIN (VALUES (N'Sempro'), (N'Semhas'), (N'Sidang TA')) AS js(jenis_sidang)
             WHERE NOT EXISTS (
                 SELECT 1
                 FROM dbo.Status_Sidang ss
@@ -69,6 +70,12 @@ class NilaiRepository {
                         WHERE bps.nim = ss.nim
                           AND LOWER(ISNULL(bps.[status], '')) = 'approve'
                     ) THEN @st_sempro
+                    WHEN ss.jenis_sidang = N'Semhas' AND EXISTS (
+                        SELECT 1
+                        FROM dbo.Berkas_Pendaftaran_Semhas bph
+                        WHERE bph.nim = ss.nim
+                          AND LOWER(ISNULL(bph.[status], '')) = 'approve'
+                    ) THEN @st_semhas
                     WHEN ss.jenis_sidang = N'Sidang TA' AND EXISTS (
                         SELECT 1
                         FROM dbo.Berkas_Pendaftaran_SidangTA bpt
@@ -78,7 +85,7 @@ class NilaiRepository {
                     ELSE @st_belum
                 END AS next_status
             ) AS calc
-            WHERE ss.[status] IN (@st_belum, @st_sempro, @st_ta)
+            WHERE ss.[status] IN (@st_belum, @st_sempro, @st_semhas, @st_ta)
               AND ss.[status] <> calc.next_status;
         `);
     }
@@ -106,7 +113,8 @@ class NilaiRepository {
         jenisSidang = safeJenisSidang;
 
         const targetJenisNilai = JENIS_NILAI_BY_JENIS[jenisSidang];
-        const maxSlots = jenisSidang === 'Sempro' ? 3 : 4;
+        // Sempro & Semhas: 1 pembimbing + 2 penguji; Sidang TA: 2 pembimbing + 2 penguji
+        const maxSlots = jenisSidang === 'Sidang TA' ? 4 : 3;
 
         const prodiList = parseCsvList(prodi);
         const angkatanList = parseCsvList(angkatan)
@@ -153,7 +161,7 @@ class NilaiRepository {
                     OR EXISTS (
                         SELECT 1 FROM dbo.Jadwal j
                         JOIN dbo.Menguji mg ON mg.id_jadwal = j.id_jadwal
-                        WHERE j.nim = m.nim AND j.jenis_sidang = @jenis_sidang AND mg.nip = @dosen_nip
+                        WHERE j.nim = m.nim AND j.jenis_sidang = @jenis_sidang AND mg.nip = @dosen_nip AND j.diarsipkan = 0
                     )
                     OR EXISTS (
                         SELECT 1 FROM dbo.Nilai n
@@ -252,12 +260,17 @@ class NilaiRepository {
                 ORDER BY p.nim ASC, p.tanggal_pengajuan ASC, p.nip ASC
             `),
             pengujiReq.query(`
-                SELECT DISTINCT j.nim, mg.nip, d.nama AS nama_dosen
+                -- Dosen dari jadwal TERAKHIR mahasiswa untuk tahap ini: jadwal aktif didahulukan,
+                -- bila sudah diarsipkan ("Hapus Hasil Generate") tetap dipakai sebagai riwayat penilai
+                SELECT j.nim, mg.nip, d.nama AS nama_dosen, mg.peran, mg.urutan
                 FROM dbo.Jadwal j
                 JOIN dbo.Menguji mg ON mg.id_jadwal = j.id_jadwal
                 JOIN dbo.Dosen d ON mg.nip = d.nip
                 WHERE j.jenis_sidang = @jenis_sidang AND j.nim IN (${pengujiNimPh})
-                ORDER BY j.nim ASC, mg.nip ASC
+                  AND j.id_jadwal = (SELECT TOP 1 j2.id_jadwal FROM dbo.Jadwal j2
+                                     WHERE j2.nim = j.nim AND j2.jenis_sidang = j.jenis_sidang
+                                     ORDER BY j2.diarsipkan ASC, j2.id_jadwal DESC)
+                ORDER BY j.nim ASC, mg.urutan ASC
             `),
             detailReq.query(`
                 SELECT n.nim, dn.nip, d.nama AS nama_dosen, dn.nilai
@@ -294,26 +307,21 @@ class NilaiRepository {
             const studentScores = nilaiMap.get(mhs.nim) || new Map();
             const dosenByNip = new Map();
 
-            for (const p of pembMap.get(mhs.nim) || []) {
-                dosenByNip.set(p.nip, {
-                    nip: p.nip,
-                    nama_dosen: p.nama_dosen,
-                    peran: 'Pembimbing',
-                    nilai: studentScores.has(p.nip) ? studentScores.get(p.nip).nilai : null
+            // Sudah dijadwalkan: slot mengikuti susunan dosen jadwal (Sempro/Semhas hanya 1 pembimbing).
+            // Belum dijadwalkan: tampilkan pembimbing yang disetujui.
+            const dosenJadwal = pengujiMap.get(mhs.nim) || [];
+            const sumber = dosenJadwal.length
+                ? dosenJadwal.map((d) => ({ nip: d.nip, nama_dosen: d.nama_dosen, peran: d.peran || 'Penguji' }))
+                // Belum pernah dijadwalkan: pembimbing sesuai susunan tahap (Sempro/Semhas 1, Sidang TA 2)
+                : (pembMap.get(mhs.nim) || [])
+                    .slice(0, jenisSidang === 'Sidang TA' ? 2 : 1)
+                    .map((p) => ({ nip: p.nip, nama_dosen: p.nama_dosen, peran: 'Pembimbing' }));
+            for (const d of sumber) {
+                if (dosenByNip.has(d.nip)) continue;
+                dosenByNip.set(d.nip, {
+                    ...d,
+                    nilai: studentScores.has(d.nip) ? studentScores.get(d.nip).nilai : null
                 });
-            }
-
-            for (const pg of pengujiMap.get(mhs.nim) || []) {
-                if (dosenByNip.has(pg.nip)) {
-                    dosenByNip.get(pg.nip).peran = 'Pembimbing & Penguji';
-                } else {
-                    dosenByNip.set(pg.nip, {
-                        nip: pg.nip,
-                        nama_dosen: pg.nama_dosen,
-                        peran: 'Penguji',
-                        nilai: studentScores.has(pg.nip) ? studentScores.get(pg.nip).nilai : null
-                    });
-                }
             }
 
             for (const [nip, sc] of studentScores.entries()) {
@@ -508,7 +516,7 @@ class NilaiRepository {
                 clauses.push(`EXISTS (
                     SELECT 1 FROM dbo.Jadwal j
                     JOIN dbo.Menguji mg ON mg.id_jadwal = j.id_jadwal
-                    WHERE j.nim = m.nim AND j.jenis_sidang = @jenis_sidang AND mg.nip = @actor_nip
+                    WHERE j.nim = m.nim AND j.jenis_sidang = @jenis_sidang AND mg.nip = @actor_nip AND j.diarsipkan = 0
                 )`);
             }
             return clauses;
@@ -587,7 +595,7 @@ class NilaiRepository {
                 CASE WHEN EXISTS (
                     SELECT 1 FROM dbo.Jadwal j2
                     JOIN dbo.Menguji mg2 ON mg2.id_jadwal = j2.id_jadwal
-                    WHERE j2.nim = m.nim AND j2.jenis_sidang = @jenis_sidang AND mg2.nip = @actor_nip
+                    WHERE j2.nim = m.nim AND j2.jenis_sidang = @jenis_sidang AND mg2.nip = @actor_nip AND j2.diarsipkan = 0
                 ) THEN 1 ELSE 0 END AS is_penguji,
                 nilai_saya.nilai AS nilai_saya,
                 rekap.jumlah_nilai,
@@ -598,7 +606,7 @@ class NilaiRepository {
                 FROM dbo.Jadwal j
                 JOIN dbo.Sesi s ON s.id_sesi = j.id_sesi
                 LEFT JOIN dbo.Ruangan r ON r.id_ruangan = j.id_ruangan
-                WHERE j.nim = m.nim AND j.jenis_sidang = @jenis_sidang
+                WHERE j.nim = m.nim AND j.jenis_sidang = @jenis_sidang AND j.diarsipkan = 0
                 ORDER BY j.tanggal DESC, j.id_jadwal DESC
             ) jd
             OUTER APPLY (
@@ -690,7 +698,7 @@ class NilaiRepository {
                     CASE WHEN EXISTS (
                         SELECT 1 FROM dbo.Jadwal j
                         JOIN dbo.Menguji mg ON mg.id_jadwal = j.id_jadwal
-                        WHERE j.nim = m.nim AND j.jenis_sidang = @jenis_sidang AND mg.nip = @nip
+                        WHERE j.nim = m.nim AND j.jenis_sidang = @jenis_sidang AND mg.nip = @nip AND j.diarsipkan = 0
                     ) THEN 1 ELSE 0 END AS is_penguji
                 FROM dbo.Mahasiswa m WITH (UPDLOCK, HOLDLOCK)
                 WHERE m.nim = @nim

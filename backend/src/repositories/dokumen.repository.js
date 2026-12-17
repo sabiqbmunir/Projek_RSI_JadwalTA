@@ -70,6 +70,7 @@ class DokumenRepository {
                 JOIN Jadwal j ON mg.id_jadwal = j.id_jadwal
                 WHERE j.nim = @nim
                   AND mg.nip = @nip
+                  AND j.diarsipkan = 0
             ) t
         `);
 
@@ -397,7 +398,7 @@ class DokumenRepository {
                     OR EXISTS (
                         SELECT 1 FROM dbo.Menguji mg
                         JOIN dbo.Jadwal j ON mg.id_jadwal = j.id_jadwal
-                        WHERE j.nim = bp.nim AND mg.nip = @actor_nip
+                        WHERE j.nim = bp.nim AND mg.nip = @actor_nip AND j.diarsipkan = 0
                     )
                 )`);
             }
@@ -482,7 +483,7 @@ class DokumenRepository {
                     OR EXISTS (
                         SELECT 1 FROM Menguji mg
                         JOIN Jadwal j ON mg.id_jadwal = j.id_jadwal
-                        WHERE j.nim = r.nim AND mg.nip = @actor_nip
+                        WHERE j.nim = r.nim AND mg.nip = @actor_nip AND j.diarsipkan = 0
                     )
                 )`);
             }

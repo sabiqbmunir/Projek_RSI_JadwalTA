@@ -48,15 +48,6 @@ export default function Dashboard() {
   const [jadwalList, setJadwalList] = useState([]);
   const [jadwalLoading, setJadwalLoading] = useState(false);
   const [generateModalOpen, setGenerateModalOpen] = useState(false);
-  const [generatingJadwal, setGeneratingJadwal] = useState(false);
-  const [generateResult, setGenerateResult] = useState(null);
-  const [rescheduleModal, setRescheduleModal] = useState({
-    open: false,
-    jadwalId: null,
-    tanggal: "",
-    jam: "",
-    alasan: "",
-  });
   const [cancelModal, setCancelModal] = useState({
     open: false,
     nim: "",
@@ -327,12 +318,6 @@ export default function Dashboard() {
     [auditFilters, fetchAuditLogs]
   );
 
-  const handleRescheduleSubmit = (e) => {
-    e.preventDefault();
-    notify("Pengajuan jadwal ulang telah dikirim ke Admin TA dan status jadwal diperbarui.");
-    setRescheduleModal({ open: false, jadwalId: null, tanggal: "", jam: "", alasan: "" });
-  };
-
   const handleCancelBimbinganSubmit = async (e) => {
     e.preventDefault();
     if (!cancelModal.nim || cancellingBimbingan) return;
@@ -351,24 +336,6 @@ export default function Dashboard() {
       notify(err.message || "Gagal memproses pembatalan dosen pembimbing.");
     } finally {
       setCancellingBimbingan(false);
-    }
-  };
-
-  const handleGenerateJadwal = async (payload) => {
-    if (generatingJadwal) return;
-    setGeneratingJadwal(true);
-    try {
-      const res = await authApi.generateJadwal(payload);
-      setGenerateResult(res?.data || null);
-      if (!payload?.dryRun) {
-        await refreshJadwal();
-        fetchAuditLogs(auditFilters, false);
-      }
-      notify(res?.message || "Penjadwalan otomatis selesai diproses.");
-    } catch (err) {
-      notify(err.message || "Gagal menjalankan penjadwalan otomatis.");
-    } finally {
-      setGeneratingJadwal(false);
     }
   };
 
@@ -435,9 +402,6 @@ export default function Dashboard() {
       approvingNim={approvingNim}
       onTerimaPersetujuan={handleTerimaPersetujuan}
       onRefreshBimbingan={refreshDosenBimbingan}
-      rescheduleModal={rescheduleModal}
-      setRescheduleModal={setRescheduleModal}
-      onRescheduleSubmit={handleRescheduleSubmit}
       cancelModal={cancelModal}
       setCancelModal={setCancelModal}
       cancellingBimbingan={cancellingBimbingan}
@@ -455,10 +419,6 @@ export default function Dashboard() {
       onRefreshJadwal={() => refreshJadwal({ mine: isRoleDosen })}
       generateModalOpen={generateModalOpen}
       setGenerateModalOpen={setGenerateModalOpen}
-      generatingJadwal={generatingJadwal}
-      generateResult={generateResult}
-      setGenerateResult={setGenerateResult}
-      onGenerateJadwal={handleGenerateJadwal}
     />
   );
 }

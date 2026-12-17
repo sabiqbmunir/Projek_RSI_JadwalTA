@@ -9,19 +9,10 @@ class AppError extends Error {
     }
 }
 
-// Daftar kepakaran yang diperbolehkan (sesuai dengan sistem)
-const ALLOWED_KEPAKARAN = [
-    'ISHC',
-    'CSE',
-    'DIKE',
-    'Cyber Security',
-    'Enterprise Architecture',
-    'Machine Learning',
-    'Data Science',
-    'Software Engineering',
-    'Network Engineering',
-    'Information Systems'
-];
+// Topik skripsi = salah satu kepakaran yang dikenal pembobotan Generate Jadwal.
+// Satu sumber dengan utils/kepakaran.js (juga dipakai registrasi dosen), supaya topik
+// mahasiswa selalu bisa dicocokkan dengan kepakaran dosen penguji.
+const { DAFTAR_KEPAKARAN: ALLOWED_KEPAKARAN } = require('../utils/kepakaran');
 
 class TopikSkripsiService {
     /**
@@ -98,8 +89,9 @@ class TopikSkripsiService {
     /**
      * Mendapatkan daftar kepakaran yang tersedia.
      */
-    getAvailableKepakaran() {
-        return ALLOWED_KEPAKARAN;
+    async getAvailableKepakaran() {
+        const jumlah = await topikSkripsiRepository.countDosenPerKepakaran();
+        return ALLOWED_KEPAKARAN.map((kepakaran) => ({ kepakaran, jumlah_dosen: jumlah[kepakaran] || 0 }));
     }
 
     /**

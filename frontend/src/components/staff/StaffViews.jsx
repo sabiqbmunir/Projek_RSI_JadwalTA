@@ -33,10 +33,18 @@ export function AdminJadwalView({
   jadwalLoading = false,
   onRefreshJadwal,
   onOpenGenerateModal,
+  onUbahJadwal,
+  onBatalkanJadwal,
+  onHapusHasilGenerate,
 }) {
   const title = JADWAL_LABEL[activeMenu] || "Seminar Proposal";
+  const adaAksi = Boolean(onUbahJadwal || onBatalkanJadwal);
+  const kolom = adaAksi ? 8 : 7;
   const jenisFilter = JADWAL_JENIS_FILTER[activeMenu] || "Sempro";
   const rows = jadwalList.filter((r) => r.jenis_sidang === jenisFilter);
+  // Generate Jadwal berlaku untuk semua jenis: terkunci selama masih ada hasil generate (jenis apa pun)
+  // yang belum dinilai/diputuskan
+  const generateTerkunci = jadwalList.some((r) => !r.terkunci);
 
   return (
     <div className="space-y-6">
@@ -55,18 +63,31 @@ export function AdminJadwalView({
                 <span>Segarkan</span>
               </button>
             )}
+            {onHapusHasilGenerate && (
+              <button
+                type="button"
+                onClick={() => onHapusHasilGenerate({ jenisSidang: null, title: "Sempro, Semhas, dan Sidang Akhir", rows: jadwalList })}
+                disabled={jadwalLoading || jadwalList.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-white px-3.5 py-2 text-xs font-semibold text-red-700 shadow-xs transition-colors hover:bg-red-50 disabled:opacity-50"
+              >
+                <span>Hapus Hasil Generate</span>
+              </button>
+            )}
             {onOpenGenerateModal && (
               <button
                 type="button"
-                onClick={onOpenGenerateModal}
-                className="inline-flex items-center gap-2 rounded-xl brand-gradient px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600"
+                onClick={() => onOpenGenerateModal()}
+                disabled={jadwalLoading || generateTerkunci}
+                title={generateTerkunci ? "Klik Hapus Hasil Generate dulu sebelum generate lagi" : undefined}
+                className="inline-flex items-center gap-2 rounded-xl brand-gradient px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <span>Generate Jadwal Otomatis</span>
+                <span>Generate Jadwal</span>
               </button>
             )}
           </div>
         }
       />
+
 
       <div className="card-shadow overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
         <div className="overflow-x-auto">
@@ -80,18 +101,19 @@ export function AdminJadwalView({
                 <th className="px-4 py-4">Jam Mulai</th>
                 <th className="px-4 py-4">Jam Selesai</th>
                 <th className="px-6 py-4">Ruangan</th>
+                {adaAksi && <th className="px-4 py-4">Aksi</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
               {jadwalLoading ? (
                 <tr>
-                  <td colSpan={7} className="px-6 py-8 text-center text-slate-400">
+                  <td colSpan={kolom} className="px-6 py-8 text-center text-slate-400">
                     Memuat jadwal dari database...
                   </td>
                 </tr>
               ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-6 py-8 text-center text-slate-400">
+                  <td colSpan={kolom} className="px-6 py-8 text-center text-slate-400">
                     {`Belum ada jadwal ${title} di database.`}
                   </td>
                 </tr>
@@ -109,6 +131,32 @@ export function AdminJadwalView({
                         {row.nama_ruangan}
                       </span>
                     </td>
+                    {adaAksi && (
+                      <td className="px-4 py-4">
+                        {row.terkunci ? (
+                          <span className="text-[11px] text-slate-400" title="Nilai sudah diinput atau kelulusan sudah diputuskan">
+                            Terkunci
+                          </span>
+                        ) : (
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onUbahJadwal(row)}
+                              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                              Ubah
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onBatalkanJadwal(row)}
+                              className="rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-red-700 hover:bg-red-50"
+                            >
+                              Batalkan
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))
               )}
@@ -1049,7 +1097,13 @@ export function AdminAuditLogView({
   );
 }
 
-export function DosenJadwalView({ jadwalList = [], jadwalLoading = false, onRefreshJadwal, onOpenReschedule }) {
+export function DosenJadwalView({
+  jadwalList = [],
+  jadwalLoading = false,
+  onRefreshJadwal,
+  onOpenReschedule,
+  menungguIds = new Set(),
+}) {
   return (
     <div className="space-y-6">
       <SectionHeader
@@ -1081,7 +1135,7 @@ export function DosenJadwalView({ jadwalList = [], jadwalLoading = false, onRefr
                 <th className="px-4 py-4">Jam Mulai</th>
                 <th className="px-4 py-4">Jam Selesai</th>
                 <th className="px-4 py-4">Ruangan</th>
-                <th className="px-6 py-4 text-center">Aksi Reschedule</th>
+                <th className="px-6 py-4 text-center">Perubahan Jadwal</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
@@ -1115,13 +1169,23 @@ export function DosenJadwalView({ jadwalList = [], jadwalLoading = false, onRefr
                       </span>
                     </td>
                     <td className="px-6 py-4 text-center">
-                      <button
-                        type="button"
-                        onClick={() => onOpenReschedule && onOpenReschedule(row)}
-                        className="rounded-lg bg-orange-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-orange-800"
-                      >
-                        Reschedule
-                      </button>
+                      {row.terkunci ? (
+                        <span className="text-[11px] text-slate-400" title="Nilai sudah diinput atau kelulusan sudah diputuskan">
+                          Terkunci
+                        </span>
+                      ) : menungguIds.has(row.id_jadwal) ? (
+                        <span className="inline-block rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800">
+                          Menunggu admin
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onOpenReschedule && onOpenReschedule(row)}
+                          className="rounded-lg bg-orange-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-orange-800"
+                        >
+                          Ajukan Perubahan
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))
@@ -1842,10 +1906,11 @@ export function AdminRekapNilaiView({ onNotify }) {
   };
 
   const jenisSidang = filters.jenisSidang;
+  // Sempro & Semhas: 3 dosen (1 pembimbing + 2 penguji); Sidang TA: 4 dosen
   const dosenHeaders =
-    jenisSidang === "Sempro"
-      ? ["Dosen 1", "Dosen 2", "Dosen 3"]
-      : ["Dosen 1", "Dosen 2", "Dosen 3", "Dosen 4"];
+    jenisSidang === "Sidang TA"
+      ? ["Dosen 1", "Dosen 2", "Dosen 3", "Dosen 4"]
+      : ["Dosen 1", "Dosen 2", "Dosen 3"];
   const totalCols = 3 + dosenHeaders.length;
 
   const statusFacets = meta?.facets?.statuses || [];

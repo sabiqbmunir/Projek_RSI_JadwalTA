@@ -69,7 +69,7 @@ class TopikSkripsiController {
      */
     async getAvailableKepakaran(req, res, next) {
         try {
-            const kepakaran = topikSkripsiService.getAvailableKepakaran();
+            const kepakaran = await topikSkripsiService.getAvailableKepakaran();
             return successResponse(res, kepakaran, 'Daftar kepakaran berhasil diambil');
         } catch (error) {
             next(error);

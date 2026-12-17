@@ -390,11 +390,6 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
           <p className="mt-1 text-xs text-slate-500">
             Silakan unggah dokumen PDF, DOC, atau DOCX. File disimpan aman di folder server dan metadatanya tercatat di SQL Server.
           </p>
-          {type === "semhas" && (
-            <p className="mt-1 text-[11px] font-medium text-brand-700">
-              Syarat: Anda harus sudah dinyatakan Lulus Sidang Sempro sebelum dapat mendaftar Seminar Hasil.
-            </p>
-          )}
         </div>
         <button
           type="button"

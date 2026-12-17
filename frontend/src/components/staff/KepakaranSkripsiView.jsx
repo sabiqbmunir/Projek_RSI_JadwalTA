@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { RefreshCw, Search, BookOpen, X, Check } from "lucide-react";
 import * as topikSkripsiApi from "../../api/topikSkripsi";
+import { KEPAKARAN_OPTIONS } from "../../data/kepakaran.js";
 
 /**
  * Modal pemilihan kepakaran (single choice) sesuai gambar
@@ -14,8 +15,8 @@ function KepakaranModal({ isOpen, onClose, mahasiswa, onSave }) {
   useEffect(() => {
     if (isOpen) {
       loadAvailableKepakaran();
-      // Set kepakaran yang sudah ada (jika ada)
-      setSelectedKepakaran(mahasiswa?.kepakaran || null);
+      // Topik lama di luar 5 kepakaran (mis. "Machine Learning") harus dipilih ulang
+      setSelectedKepakaran(KEPAKARAN_OPTIONS.includes(mahasiswa?.kepakaran) ? mahasiswa.kepakaran : null);
     }
   }, [isOpen, mahasiswa]);
 
@@ -44,7 +45,7 @@ function KepakaranModal({ isOpen, onClose, mahasiswa, onSave }) {
       onClose();
     } catch (error) {
       console.error("Error saving kepakaran:", error);
-      alert(error.response?.data?.message || "Gagal menyimpan kepakaran");
+      alert(error?.message || "Gagal menyimpan kepakaran");
     } finally {
       setSaving(false);
     }
@@ -75,9 +76,13 @@ function KepakaranModal({ isOpen, onClose, mahasiswa, onSave }) {
         {/* Kepakaran List - Single Choice */}
         {!loading && (
           <div className="space-y-2 max-h-96 overflow-y-auto">
-            {availableKepakaran.map((kepakaran) => {
+            {mahasiswa?.kepakaran && !KEPAKARAN_OPTIONS.includes(mahasiswa.kepakaran) && (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                Topik lama <b>{mahasiswa.kepakaran}</b> tidak dikenali saat Generate Jadwal. Pilih salah satu kepakaran di bawah.
+              </p>
+            )}
+            {availableKepakaran.map(({ kepakaran, jumlah_dosen: relatedCount }) => {
               const isSelected = selectedKepakaran === kepakaran;
-              const relatedCount = getRelatedDosenCount(kepakaran);
 
               return (
                 <label
@@ -100,11 +105,9 @@ function KepakaranModal({ isOpen, onClose, mahasiswa, onSave }) {
                       <span className={`text-sm font-semibold ${isSelected ? "text-emerald-800" : "text-slate-700"}`}>
                         {kepakaran}
                       </span>
-                      {relatedCount > 0 && (
-                        <span className="ml-2 text-xs text-slate-500">
-                          ({relatedCount} dosen)
-                        </span>
-                      )}
+                      <span className={`ml-2 text-xs ${relatedCount > 0 ? "text-slate-500" : "text-red-600"}`}>
+                        ({relatedCount > 0 ? `${relatedCount} dosen` : "belum ada dosen"})
+                      </span>
                     </div>
                   </div>
                   {isSelected && (
@@ -138,23 +141,6 @@ function KepakaranModal({ isOpen, onClose, mahasiswa, onSave }) {
       </div>
     </div>
   );
-}
-
-// Helper: hitung jumlah dosen per kepakaran (placeholder - bisa diambil dari API jika ada)
-function getRelatedDosenCount(kepakaran) {
-  const mockData = {
-    "ISHC": 3,
-    "CSE": 4,
-    "DIKE": 2,
-    "Cyber Security": 5,
-    "Enterprise Architecture": 3,
-    "Machine Learning": 6,
-    "Data Science": 4,
-    "Software Engineering": 5,
-    "Network Engineering": 2,
-    "Information Systems": 3,
-  };
-  return mockData[kepakaran] || 0;
 }
 
 /**
@@ -257,8 +243,9 @@ export default function KepakaranSkripsiView() {
       <div className="mb-5 rounded-lg border border-amber-200 bg-amber-50 p-4">
         <p className="text-sm text-amber-800">
           <span className="font-semibold">📌 Penting:</span> Mahasiswa yang{" "}
-          <span className="font-semibold">belum memiliki kepakaran</span> tidak akan masuk ke antrian
-          penjadwalan Sempro atau Sidang TA.
+          <span className="font-semibold">belum memiliki kepakaran</span>, atau kepakarannya berlabel
+          <span className="font-semibold"> pilih ulang</span>, akan gagal saat Generate Jadwal. Kepakaran topik harus salah satu
+          dari: {KEPAKARAN_OPTIONS.join(", ")}.
         </p>
       </div>
 
@@ -314,13 +301,23 @@ export default function KepakaranSkripsiView() {
                       type="button"
                       onClick={() => handleOpenModal(mahasiswa)}
                       className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
-                        mahasiswa.kepakaran
-                          ? "border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                          : "border border-slate-300 bg-white text-slate-600 hover:border-sky-400 hover:bg-sky-50 hover:text-sky-700"
+                        !mahasiswa.kepakaran
+                          ? "border border-slate-300 bg-white text-slate-600 hover:border-sky-400 hover:bg-sky-50 hover:text-sky-700"
+                          : KEPAKARAN_OPTIONS.includes(mahasiswa.kepakaran)
+                            ? "border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                            : "border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
                       }`}
+                      title={mahasiswa.kepakaran && !KEPAKARAN_OPTIONS.includes(mahasiswa.kepakaran)
+                        ? "Kepakaran ini tidak dikenali saat Generate Jadwal. Klik untuk memilih ulang." : undefined}
                     >
                       <BookOpen size={14} />
-                      <span>{mahasiswa.kepakaran || "Tambah Kepakaran"}</span>
+                      <span>
+                        {!mahasiswa.kepakaran
+                          ? "Tambah Kepakaran"
+                          : KEPAKARAN_OPTIONS.includes(mahasiswa.kepakaran)
+                            ? mahasiswa.kepakaran
+                            : `${mahasiswa.kepakaran} — pilih ulang`}
+                      </span>
                     </button>
                   </td>
                 </tr>

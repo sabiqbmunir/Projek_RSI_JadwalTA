@@ -42,5 +42,10 @@ $env:DB_PASSWORD = '<password>'; powershell -ExecutionPolicy Bypass -File databa
 - Jangan mengubah tabel langsung dari DBeaver/SSMS tanpa skrip migrasi bernomor baru.
 - Setiap migrasi baru: buat `NN_nama.sql` yang idempoten, jalankan, lalu ekspor ulang `00_skema_lengkap.sql`.
 - `Log_audit` dan `Password_Reset_Tokens` terhubung ke `Mahasiswa`, `Dosen`, dan `Admin_Dosen_TA` (enam relasi biner) lewat migrasi 13. Jalankan 13 lagi bila skrip 04 atau 06 dijalankan ulang, karena keduanya mengembalikan trigger append-only versi lama.
+- Migrasi 12 sudah dipasang di DB bersama (16 Desember 2026). Yang perlu diketahui bila menjalankannya di database lain:
+  - Jadwal yang mulai di tengah sesi (mis. 10:30) digeser ke awal sesi itu bila ruangan dan dosennya kosong; bila bentrok, migrasi berhenti.
+  - Jadwal kosong dosen berlabel jam, mis. `Sesi 2 (10:00-11:30)`, dicocokkan lewat jamnya, bukan nomor sesinya.
+  - `sp_TambahJadwal` dan `sp_AjukanReschedule` kini menerima `@id_sesi`, bukan jam. `sp_AmbilJadwalKosong` dihapus.
+  - Backup dulu: migrasi ini menghapus kolom dan tabel lama.
 - `Jadwal_Rekognisi` (migrasi 14) menyimpan dosen penilai, tanggal mulai, dan deadline rekognisi, tanpa jam dan ruangan. Migrasi ini tidak bergantung pada 12 dan 13. Sebelum dijalankan, menu Jadwal Rekognisi dan tombol Approve rekognisi menampilkan pesan bahwa migrasi 14 belum ada.
 - Alur & relasi tabel penjadwalan: lihat `docs/ALUR_PENJADWALAN.md`.

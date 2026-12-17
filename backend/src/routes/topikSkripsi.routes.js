@@ -116,7 +116,8 @@ router.get(
  *             properties:
  *               topik:
  *                 type: string
- *                 example: Machine Learning
+ *                 example: DIKE
+ *                 description: Salah satu dari ISHC, CSE, DIKE, Cyber Security, Enterprise Architecture
  *     responses:
  *       200:
  *         description: Topik kepakaran berhasil diperbarui/ditambahkan

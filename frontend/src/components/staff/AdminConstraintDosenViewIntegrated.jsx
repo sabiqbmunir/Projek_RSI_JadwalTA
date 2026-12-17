@@ -1,626 +1,389 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  AlertCircle,
-  CalendarDays,
-  Check,
-  Clock,
-  Loader2,
-  Plus,
-  RefreshCw,
-  RotateCcw,
-  Search,
-  SlidersHorizontal,
-  Trash2,
-  X,
-} from "lucide-react";
+import { AlertCircle, CalendarX2, Info, Loader2, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { authApi } from "../../api/auth.js";
 import { useSesiList } from "../../hooks/useSesiList.js";
 
-
-const TAHAP_OPTIONS = [
-  { id: "sempro", label: "Jadwal TA (Sempro)" },
-  { id: "sidang_akhir", label: "Sidang Akhir" },
-  { id: "keduanya", label: "TA & Sidang Akhir" },
-];
-
-const FALLBACK_DOSEN = [
-  {
-    nip: "198005152005011002",
-    nama: "Dr. Budi Santoso, M.Kom.",
-    kepakaran: "Enterprise Architecture, DIKE",
-  },
-];
-
-const EMPTY_FORM = {
-  nip: "",
-  tahap: "keduanya",
-  statusKetersediaan: "tersedia",
-  tanggal: new Date().toISOString().slice(0, 10),
-  sesiIds: [1, 2],
-  blokirSeharian: false,
-  maksSesiPerHari: 3,
-  catatan: "",
-};
+/**
+ * Menu "Constraint Jadwal Dosen" (halangan dosen).
+ *
+ * Dosen dianggap SELALU bisa menguji. Admin hanya mencatat kapan dosen berhalangan:
+ * seharian atau sesi tertentu, untuk satu tanggal atau rentang tanggal.
+ * Generate Jadwal dan Perubahan Jadwal tidak memakai dosen pada jam itu.
+ */
 
 const inputClass =
   "w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-medium text-slate-900 outline-none transition-colors focus:border-brand-500 focus:ring-4 focus:ring-sky-500/10";
 
-function formatTanggalIndonesia(isoDate) {
-  if (!isoDate) return "-";
-  const d = new Date(`${isoDate}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return isoDate;
-  return d.toLocaleDateString("id-ID", {
-    weekday: "long",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+/** Tanggal WIB hari ini, YYYY-MM-DD. */
+const hariIniWib = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+
+/** "2027-01-12" -> "Sel, 12 Jan 2027" */
+function formatTanggal(iso) {
+  if (!iso) return "-";
+  const d = new Date(`${iso}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString("id-ID", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
-function formatTahapLabel(tahap) {
-  return TAHAP_OPTIONS.find((t) => t.id === tahap)?.label || tahap;
-}
+const formKosong = () => ({
+  nip: "",
+  tanggal_mulai: hariIniWib(),
+  tanggal_akhir: hariIniWib(),
+  seharian: true,
+  sesiIds: [],
+  alasan: "",
+});
 
-export default function AdminConstraintDosenViewIntegrated({
-  dosenList = [],
-  onNotify,
-}) {
-  const availableDosen = useMemo(
-    () => (Array.isArray(dosenList) && dosenList.length > 0 ? dosenList : FALLBACK_DOSEN),
-    [dosenList]
-  );
-
-  // Jam tiap sesi diambil dari master dbo.Sesi (sama dengan yang dipakai generate jadwal)
+export default function AdminConstraintDosenViewIntegrated({ dosenList = [], onNotify }) {
   const { sesiList } = useSesiList();
-  const SESI_OPTIONS = useMemo(
-    () => sesiList.map((s) => ({ id: s.id_sesi, label: s.nama_sesi, time: `${s.jam_mulai}-${s.jam_selesai}` })),
-    [sesiList]
-  );
-  const [constraints, setConstraints] = useState([]);
+  const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ ...EMPTY_FORM, nip: availableDosen[0]?.nip || "" });
-  const [editingId, setEditingId] = useState(null);
-  const [formError, setFormError] = useState("");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [filterTahap, setFilterTahap] = useState("all");
-  const [filterStatus, setFilterStatus] = useState("all");
+  const [error, setError] = useState("");
+  const [form, setForm] = useState(formKosong);
+  const [search, setSearch] = useState("");
+  const [tampilLewat, setTampilLewat] = useState(false);
 
-  const selectedDosen = availableDosen.find((d) => d.nip === form.nip) || availableDosen[0];
-  const activeNip = selectedDosen?.nip || "";
-  const isBlocked = form.statusKetersediaan === "diblokir";
-
-  // Fetch constraints from backend
-  const fetchConstraints = useCallback(async () => {
+  const muat = useCallback(async () => {
     setLoading(true);
     try {
       const res = await authApi.getConstraintList();
-      if (Array.isArray(res?.data)) {
-        setConstraints(res.data);
-      }
+      setRows(Array.isArray(res?.data) ? res.data : []);
     } catch (err) {
-      if (onNotify) {
-        onNotify(err.message || "Gagal memuat daftar constraint dari backend.");
-      }
+      if (onNotify) onNotify(err?.message || "Gagal memuat halangan dosen.");
     } finally {
       setLoading(false);
     }
-  }, [onNotify]);
+    // onNotify sengaja tidak menjadi dependensi: identitasnya bisa berubah tiap render induk
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
-    fetchConstraints();
-  }, [fetchConstraints]);
+    muat();
+  }, [muat]);
 
-  const toggleSesi = (sesiId) => {
-    setFormError("");
+  const set = (key) => (e) => {
+    setError("");
+    const value = e.target.value;
     setForm((prev) => {
-      const exists = prev.sesiIds.includes(sesiId);
-      const nextSesi = exists
-        ? prev.sesiIds.filter((id) => id !== sesiId)
-        : [...prev.sesiIds, sesiId].sort((a, b) => a - b);
-      return { ...prev, sesiIds: nextSesi, blokirSeharian: false };
+      const next = { ...prev, [key]: value };
+      // Tanggal akhir ikut maju bila tanggal mulai melewatinya
+      if (key === "tanggal_mulai" && (!prev.tanggal_akhir || prev.tanggal_akhir < value)) next.tanggal_akhir = value;
+      return next;
     });
   };
 
-  const applySesiPreset = (presetIds) => {
-    setFormError("");
-    setForm((prev) => ({ ...prev, sesiIds: presetIds, blokirSeharian: false }));
-  };
+  const toggleSesi = (id) =>
+    setForm((prev) => ({
+      ...prev,
+      sesiIds: prev.sesiIds.includes(id) ? prev.sesiIds.filter((x) => x !== id) : [...prev.sesiIds, id].sort((a, b) => a - b),
+    }));
+  const presetSesi = (dari, sampai) =>
+    setForm((prev) => ({ ...prev, sesiIds: sesiList.map((s) => s.id_sesi).filter((id) => id >= dari && id <= sampai) }));
 
-  const resetFormToNew = () => {
-    setEditingId(null);
-    setFormError("");
-    setForm({
-      ...EMPTY_FORM,
-      nip: availableDosen[0]?.nip || "",
-      tanggal: new Date().toISOString().slice(0, 10),
-    });
-  };
-
-  const handleSubmit = async (e) => {
+  const submit = async (e) => {
     e.preventDefault();
-    if (!selectedDosen) {
-      setFormError("Pilih dosen terlebih dahulu.");
-      return;
-    }
-    if (!form.tanggal) {
-      setFormError("Tanggal constraint wajib diisi.");
-      return;
-    }
-    const needSessions = !isBlocked || !form.blokirSeharian;
-    if (needSessions && form.sesiIds.length === 0) {
-      setFormError("Pilih minimal 1 sesi jam atau aktifkan opsi Blokir Seharian Penuh.");
-      return;
-    }
-
+    if (!form.nip) return setError("Pilih dosen terlebih dahulu.");
+    if (form.tanggal_akhir < form.tanggal_mulai) return setError("Tanggal akhir tidak boleh sebelum tanggal mulai.");
+    if (!form.seharian && form.sesiIds.length === 0) return setError("Pilih minimal satu sesi yang terhalang, atau pilih Seharian.");
     setSaving(true);
-    setFormError("");
-
+    setError("");
     try {
-      const payload = {
-        nip: selectedDosen.nip,
-        tanggal: form.tanggal,
-        sesiIds: isBlocked && form.blokirSeharian ? [] : form.sesiIds,
-        statusKetersediaan: form.statusKetersediaan,
-        blokirSeharian: isBlocked && form.blokirSeharian,
-        tahap: form.tahap,
-        maksSesiPerHari: isBlocked ? 0 : Math.max(1, Math.min(9, Number(form.maksSesiPerHari) || 1)),
-        catatan: form.catatan.trim(),
-      };
-
-      let res;
-      if (editingId) {
-        // Update existing constraint
-        res = await authApi.updateConstraint(editingId, {
-          tanggal: payload.tanggal,
-          sesiIds: payload.sesiIds,
-        });
-      } else {
-        // Create new constraint
-        res = await authApi.createConstraint(payload);
-      }
-
-      if (onNotify) {
-        onNotify(
-          res?.message ||
-            (editingId
-              ? `Constraint jadwal ${selectedDosen.nama} berhasil diperbarui.`
-              : `Constraint jadwal ${selectedDosen.nama} berhasil ditambahkan.`)
-        );
-      }
-
-      resetFormToNew();
-      await fetchConstraints();
+      const res = await authApi.createConstraint({
+        nip: form.nip,
+        tanggal_mulai: form.tanggal_mulai,
+        tanggal_akhir: form.tanggal_akhir,
+        seharian: form.seharian,
+        sesiIds: form.seharian ? [] : form.sesiIds,
+        alasan: form.alasan.trim(),
+      });
+      if (onNotify) onNotify(res?.message || "Halangan dosen disimpan.");
+      setForm((prev) => ({ ...formKosong(), nip: prev.nip }));
+      await muat();
     } catch (err) {
-      setFormError(err.message || "Gagal menyimpan constraint.");
+      setError(err?.message || "Gagal menyimpan halangan.");
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDelete = async (item) => {
-    if (!window.confirm(`Hapus constraint ${item.nama_dosen} tanggal ${item.tanggal}?`)) {
-      return;
-    }
-
-    if (editingId === item.id_jadwal_kosong) {
-      resetFormToNew();
-    }
-
+  const hapus = async (row) => {
+    if (!window.confirm(`Hapus halangan ${row.nama_dosen} (${formatTanggal(row.tanggal_mulai)})?`)) return;
     try {
-      const res = await authApi.deleteConstraint(item.id_jadwal_kosong);
-      if (onNotify) {
-        onNotify(res?.message || `Constraint ${item.nama_dosen} (${item.tanggal}) berhasil dihapus.`);
-      }
-      await fetchConstraints();
+      const res = await authApi.deleteConstraint(row.id_halangan);
+      if (onNotify) onNotify(res?.message || "Halangan dihapus.");
+      await muat();
     } catch (err) {
-      if (onNotify) {
-        onNotify(err.message || "Gagal menghapus constraint.");
-      }
+      if (onNotify) onNotify(err?.message || "Gagal menghapus halangan.");
     }
   };
 
-  const filteredConstraints = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return constraints.filter((item) => {
-      // Note: Backend constraint tidak memiliki field 'tahap' dan 'statusKetersediaan'
-      // karena hanya menyimpan jadwal kosong. Filter ini bisa disesuaikan.
-      if (q) {
-        const hay = `${item.nama_dosen} ${item.nip}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [constraints, searchQuery]);
+  const tampil = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const hariIni = hariIniWib();
+    return rows.filter((r) => (tampilLewat || r.tanggal_akhir >= hariIni) && (!q || `${r.nama_dosen} ${r.nip}`.toLowerCase().includes(q)));
+  }, [rows, search, tampilLewat]);
 
-  const totalTersedia = constraints.length;
-  const totalDiblokir = 0; // Backend saat ini hanya menyimpan jadwal kosong, bukan blokir
+  const namaSesi = (id) => sesiList.find((s) => s.id_sesi === id);
 
   return (
     <div className="space-y-6">
-      {/* Header Card */}
       <div className="card-shadow flex flex-col justify-between gap-4 rounded-2xl border border-slate-200/90 bg-white px-8 py-5 shadow-xs sm:flex-row sm:items-center">
         <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-              Constraint Jadwal Dosen
-            </h1>
-            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-0.5 text-[11px] font-semibold text-emerald-800">
-              Terintegrasi dengan Backend
-            </span>
-          </div>
-          <p className="mt-1 text-xs text-slate-500">
-            Input ketersediaan sesi, kuota menguji harian, dan tanggal berhalangan dosen untuk penyusunan Jadwal TA (Sempro) dan Sidang Akhir.
-          </p>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Constraint Jadwal Dosen</h1>
+          <p className="mt-1 text-xs text-slate-500">Catat kapan dosen berhalangan menguji sidang.</p>
         </div>
-
         <button
           type="button"
-          onClick={fetchConstraints}
+          onClick={muat}
           disabled={loading}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-50 disabled:opacity-50"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 disabled:opacity-50"
         >
           {loading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-          <span>Refresh Data</span>
+          <span>Segarkan</span>
         </button>
       </div>
 
-      {/* Ringkasan Statistik */}
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div className="card-shadow rounded-2xl border border-slate-200/90 bg-white px-6 py-4 shadow-xs">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Total Aturan Constraint
+      <div className="flex gap-3 rounded-2xl border border-sky-200 bg-sky-50 px-5 py-4 text-xs text-sky-900">
+        <Info size={18} className="mt-0.5 shrink-0 text-sky-600" />
+        <div className="space-y-1">
+          <p className="font-bold">Cara kerja</p>
+          <p>
+            Setiap dosen dianggap <b>selalu bisa menguji</b> pada semua hari kerja dan semua sesi. Anda hanya perlu mencatat
+            <b> halangan</b>, misalnya dinas luar, cuti, atau jam mengajar.
           </p>
-          <p className="mt-1 text-2xl font-extrabold text-slate-900">{constraints.length}</p>
-          <p className="mt-0.5 text-[11px] text-slate-500">Entri constraint tersimpan di database</p>
-        </div>
-
-        <div className="card-shadow rounded-2xl border border-emerald-200/80 bg-white px-6 py-4 shadow-xs">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-600">
-            Jadwal Kosong / Tersedia
+          <p>
+            Generate Jadwal tidak akan memakai dosen pada tanggal dan sesi yang terhalang, dan persetujuan Perubahan Jadwal
+            ditolak bila dosennya berhalangan di slot baru.
           </p>
-          <p className="mt-1 text-2xl font-extrabold text-emerald-700">{totalTersedia}</p>
-          <p className="mt-0.5 text-[11px] text-slate-500">Slot sesi siap dipakai scheduler</p>
-        </div>
-
-        <div className="card-shadow rounded-2xl border border-rose-200/80 bg-white px-6 py-4 shadow-xs">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-rose-600">
-            Tanggal / Sesi Diblokir
-          </p>
-          <p className="mt-1 text-2xl font-extrabold text-rose-700">{totalDiblokir}</p>
-          <p className="mt-0.5 text-[11px] text-slate-500">Pengecualian jadwal berhalangan</p>
         </div>
       </div>
 
-      {/* Form Input Constraint */}
       <section className="card-shadow rounded-2xl border border-slate-200/90 bg-white p-6 shadow-xs">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
-          <div className="flex items-center gap-2.5">
-            <div className="grid h-9 w-9 place-items-center rounded-xl bg-sky-50 text-brand-600">
-              <SlidersHorizontal size={18} />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900">
-                {editingId ? "Edit Constraint Jadwal Dosen" : "Input Constraint Jadwal Dosen"}
-              </h2>
-              <p className="text-xs text-slate-500">
-                Tentukan dosen, tahap sidang, tanggal, serta sesi jam yang diizinkan atau dikecualikan.
-              </p>
-            </div>
+        <div className="mb-5 flex items-center gap-2.5 border-b border-slate-100 pb-4">
+          <div className="grid h-9 w-9 place-items-center rounded-xl bg-rose-50 text-rose-600">
+            <CalendarX2 size={18} />
           </div>
-
-          {editingId && (
-            <button
-              type="button"
-              onClick={resetFormToNew}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-            >
-              <X size={14} />
-              <span>Batal Edit</span>
-            </button>
-          )}
+          <h2 className="text-base font-bold text-slate-900">Tambah Halangan Dosen</h2>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-            {/* Pilih Dosen */}
-            <div className="lg:col-span-2">
-              <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                Dosen Penguji / Pembimbing
-              </label>
-              <select
-                value={activeNip}
-                onChange={(e) => {
-                  setFormError("");
-                  setForm((prev) => ({ ...prev, nip: e.target.value }));
-                }}
-                disabled={editingId !== null}
-                className={`${inputClass} ${editingId ? "bg-slate-100 cursor-not-allowed" : ""}`}
-              >
-                {availableDosen.map((d) => (
+        <form onSubmit={submit} className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-3">
+            <label className="block text-xs font-semibold text-slate-700">
+              Dosen
+              <select value={form.nip} onChange={set("nip")} className={`${inputClass} mt-1.5`} required>
+                <option value="">Pilih dosen</option>
+                {dosenList.map((d) => (
                   <option key={d.nip} value={d.nip}>
-                    {d.nama} ({d.nip})
+                    {d.nama}
+                    {d.kepakaran ? ` (${d.kepakaran})` : ""}
                   </option>
                 ))}
               </select>
-              {selectedDosen?.kepakaran && (
-                <p className="mt-1.5 text-[11px] text-slate-500">
-                  Kepakaran:{" "}
-                  <span className="font-semibold text-sky-700">{selectedDosen.kepakaran}</span>
-                </p>
-              )}
-            </div>
-
-            {/* Tanggal */}
-            <div>
-              <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                Tanggal Berlaku
-              </label>
+            </label>
+            <label className="block text-xs font-semibold text-slate-700">
+              Dari tanggal
+              <input type="date" value={form.tanggal_mulai} onChange={set("tanggal_mulai")} className={`${inputClass} mt-1.5`} required />
+            </label>
+            <label className="block text-xs font-semibold text-slate-700">
+              Sampai tanggal
               <input
                 type="date"
-                value={form.tanggal}
-                onChange={(e) => {
-                  setFormError("");
-                  setForm((prev) => ({ ...prev, tanggal: e.target.value }));
-                }}
-                className={inputClass}
+                min={form.tanggal_mulai}
+                value={form.tanggal_akhir}
+                onChange={set("tanggal_akhir")}
+                className={`${inputClass} mt-1.5`}
                 required
               />
-              <p className="mt-1.5 text-[11px] text-slate-500">
-                Hari:{" "}
-                <span className="font-semibold text-slate-700">
-                  {formatTanggalIndonesia(form.tanggal)}
-                </span>
-              </p>
-            </div>
-
-            {/* Maksimal Sesi per Hari */}
-            <div>
-              <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                Maks. Sesi Menguji / Hari
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={9}
-                disabled={isBlocked}
-                value={isBlocked ? 0 : form.maksSesiPerHari}
-                onChange={(e) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    maksSesiPerHari: Number(e.target.value) || 1,
-                  }))
-                }
-                className={`${inputClass} disabled:bg-slate-100 disabled:text-slate-400`}
-              />
-              <p className="mt-1.5 text-[11px] text-slate-500">
-                {isBlocked
-                  ? "Tidak berlaku saat tanggal diblokir"
-                  : "Batas beban menguji harian (1–9 sesi)"}
-              </p>
-            </div>
+            </label>
           </div>
 
-          {/* Pemilihan Sesi Jam */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Clock size={15} className="text-brand-600" />
-                <span className="text-xs font-bold text-slate-800">
-                  Pilih Sesi Jam Tersedia (Jadwal Kosong Dosen)
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => applySesiPreset([1, 2, 3, 4])}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100"
+          <fieldset>
+            <legend className="text-xs font-semibold text-slate-700">Jam yang terhalang</legend>
+            <div className="mt-1.5 flex flex-wrap gap-2">
+              {[
+                [true, "Seharian (semua sesi)"],
+                [false, "Sesi tertentu saja"],
+              ].map(([nilai, label]) => (
+                <label
+                  key={label}
+                  className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold ${
+                    form.seharian === nilai ? "border-sky-500 bg-sky-50 text-sky-900" : "border-slate-200 text-slate-700"
+                  }`}
                 >
-                  Pagi (1–4)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applySesiPreset([6, 7, 8, 9])}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100"
-                >
-                  Siang (6–9)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applySesiPreset(SESI_OPTIONS.map((s) => s.id))}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100"
-                >
-                  Pilih Semua
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applySesiPreset([])}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100"
-                >
-                  Kosongkan
-                </button>
-              </div>
+                  <input type="radio" name="seharian" checked={form.seharian === nilai} onChange={() => setForm((p) => ({ ...p, seharian: nilai }))} />
+                  {label}
+                </label>
+              ))}
             </div>
+          </fieldset>
 
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-              {SESI_OPTIONS.map((sesi) => {
-                const selected = form.sesiIds.includes(sesi.id);
-                return (
-                  <button
-                    key={sesi.id}
-                    type="button"
-                    onClick={() => toggleSesi(sesi.id)}
-                    className={`rounded-xl border px-3 py-2 text-left transition-colors ${
-                      selected
-                        ? "border-brand-500 brand-gradient text-white shadow-xs"
-                        : "border-slate-200 bg-white text-slate-700 hover:border-sky-300 hover:bg-sky-50/40"
-                    }`}
-                  >
-                    <span className="block text-xs font-bold">{sesi.label}</span>
-                    <span
-                      className={`block text-[11px] ${
-                        selected ? "text-white/90" : "text-slate-500"
+          {!form.seharian && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-slate-700">Pilih sesi yang terhalang</p>
+                <div className="flex gap-1.5">
+                  <button type="button" onClick={() => presetSesi(1, 4)} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50">
+                    Pagi (1–4)
+                  </button>
+                  <button type="button" onClick={() => presetSesi(6, 9)} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50">
+                    Siang (6–9)
+                  </button>
+                  <button type="button" onClick={() => setForm((p) => ({ ...p, sesiIds: [] }))} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50">
+                    Kosongkan
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+                {sesiList.map((s) => {
+                  const aktif = form.sesiIds.includes(s.id_sesi);
+                  return (
+                    <button
+                      key={s.id_sesi}
+                      type="button"
+                      onClick={() => toggleSesi(s.id_sesi)}
+                      className={`rounded-xl border px-3 py-2 text-left text-xs ${
+                        aktif ? "border-rose-500 bg-rose-50 text-rose-800" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                       }`}
                     >
-                      {sesi.time} WIB
-                    </span>
-                  </button>
-                );
-              })}
+                      <span className="block font-semibold">{s.nama_sesi}</span>
+                      <span className="text-[11px] opacity-80">
+                        {s.jam_mulai}–{s.jam_selesai} WIB
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
 
-          {/* Catatan & Submit */}
-          <div className="grid items-end gap-4 md:grid-cols-[1fr_auto]">
-            <div>
-              <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                Catatan / Alasan Constraint (Opsional)
-              </label>
-              <input
-                type="text"
-                maxLength={200}
-                placeholder="Contoh: Hanya bersedia menguji topik Cyber Security atau hindari jam mengajar..."
-                value={form.catatan}
-                onChange={(e) => setForm((prev) => ({ ...prev, catatan: e.target.value }))}
-                className={inputClass}
-              />
-            </div>
+          <label className="block text-xs font-semibold text-slate-700">
+            Alasan (opsional)
+            <input
+              type="text"
+              maxLength={200}
+              value={form.alasan}
+              onChange={set("alasan")}
+              placeholder="Mis. dinas luar kota, cuti, jam mengajar"
+              className={`${inputClass} mt-1.5`}
+            />
+          </label>
 
+          {error && (
+            <p role="alert" className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+              <AlertCircle size={15} className="shrink-0" /> {error}
+            </p>
+          )}
+          <div className="flex justify-end">
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex h-[40px] items-center justify-center gap-2 rounded-xl brand-gradient px-5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-sky-600 disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-xl brand-gradient px-5 py-2.5 text-xs font-semibold text-white shadow-xs disabled:opacity-50"
             >
-              {saving ? (
-                <Loader2 size={15} className="animate-spin" />
-              ) : (
-                <Plus size={15} />
-              )}
-              <span>{editingId ? "Simpan Perubahan" : "Tambah Constraint"}</span>
+              <Plus size={14} /> {saving ? "Menyimpan..." : "Simpan Halangan"}
             </button>
           </div>
-
-          {formError && (
-            <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
-              <AlertCircle size={15} className="shrink-0" />
-              <span>{formError}</span>
-            </div>
-          )}
         </form>
       </section>
 
-      {/* Tabel Daftar Constraint */}
       <section className="card-shadow overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
         <div className="flex flex-col justify-between gap-3 border-b border-slate-100 px-6 py-4 lg:flex-row lg:items-center">
           <div>
-            <h2 className="text-base font-bold text-slate-900">
-              Daftar Constraint Dosen ({filteredConstraints.length})
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Ringkasan constraint dosen yang tersimpan di database dan akan digunakan oleh scheduler.
-            </p>
+            <h2 className="text-base font-bold text-slate-900">Daftar Halangan Dosen ({tampil.length})</h2>
+            <p className="mt-0.5 text-xs text-slate-500">Dosen yang tidak tercantum di sini dianggap bisa menguji.</p>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-1.5 text-xs text-slate-600">
+              <input type="checkbox" checked={tampilLewat} onChange={(e) => setTampilLewat(e.target.checked)} />
+              Tampilkan yang sudah lewat
+            </label>
             <div className="relative">
-              <Search
-                size={14}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-              />
+              <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
                 placeholder="Cari dosen / NIP..."
                 className="w-48 rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs text-slate-800 outline-none focus:border-brand-500 focus:bg-white"
               />
             </div>
           </div>
         </div>
-
         <div className="overflow-x-auto">
-          {loading ? (
-            <div className="flex items-center justify-center py-12">
-              <Loader2 size={32} className="animate-spin text-brand-600" />
-            </div>
-          ) : (
-            <table className="w-full min-w-[880px] text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50/80 font-bold uppercase tracking-wider text-slate-600">
+          <table className="w-full min-w-[860px] text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50/80 font-bold uppercase tracking-wider text-slate-600">
+              <tr>
+                <th className="px-6 py-3.5">Dosen</th>
+                <th className="px-4 py-3.5">Tanggal</th>
+                <th className="px-4 py-3.5">Jam terhalang</th>
+                <th className="px-4 py-3.5">Alasan</th>
+                <th className="px-6 py-3.5 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-slate-700">
+              {loading ? (
                 <tr>
-                  <th className="px-6 py-3.5">Dosen &amp; Kepakaran</th>
-                  <th className="px-4 py-3.5">Tanggal</th>
-                  <th className="px-4 py-3.5">Sesi Tersedia</th>
-                  <th className="px-6 py-3.5 text-right">Aksi</th>
+                  <td colSpan={5} className="px-6 py-8 text-center text-slate-400">
+                    Memuat halangan dosen...
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700">
-                {filteredConstraints.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="px-6 py-8 text-center text-slate-400">
-                      Belum ada constraint dosen yang cocok dengan filter aktif.
+              ) : tampil.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-6 py-8 text-center text-slate-400">
+                    Belum ada halangan. Semua dosen dianggap bisa menguji.
+                  </td>
+                </tr>
+              ) : (
+                tampil.map((r) => (
+                  <tr key={r.id_halangan} className="hover:bg-slate-50/60">
+                    <td className="px-6 py-4 align-top">
+                      <p className="font-bold text-slate-900">{r.nama_dosen}</p>
+                      <p className="font-mono text-[11px] text-slate-500">{r.nip}</p>
+                      {r.kepakaran && <p className="mt-1 text-[11px] font-medium text-sky-700">{r.kepakaran}</p>}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-4 align-top font-semibold text-slate-900">
+                      {formatTanggal(r.tanggal_mulai)}
+                      {r.tanggal_akhir !== r.tanggal_mulai && (
+                        <span className="block font-normal text-slate-500">s.d. {formatTanggal(r.tanggal_akhir)}</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-4 align-top">
+                      {r.seharian ? (
+                        <span className="inline-block rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
+                          Seharian
+                        </span>
+                      ) : (
+                        <div className="flex flex-wrap gap-1">
+                          {r.sesi.map((id) => {
+                            const s = namaSesi(id);
+                            return (
+                              <span
+                                key={id}
+                                title={s ? `${s.jam_mulai}–${s.jam_selesai} WIB` : undefined}
+                                className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700"
+                              >
+                                {s ? s.nama_sesi : `Sesi ${id}`}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </td>
+                    <td className="max-w-[240px] px-4 py-4 align-top [overflow-wrap:anywhere]">{r.alasan || "-"}</td>
+                    <td className="px-6 py-4 text-right align-top">
+                      <button
+                        type="button"
+                        onClick={() => hapus(r)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 font-semibold text-rose-700 hover:bg-rose-100"
+                      >
+                        <Trash2 size={12} /> Hapus
+                      </button>
                     </td>
                   </tr>
-                ) : (
-                  filteredConstraints.map((item) => {
-                    return (
-                      <tr key={item.id_jadwal_kosong} className="transition-colors hover:bg-slate-50/60">
-                        <td className="px-6 py-4 align-top">
-                          <p className="font-bold text-slate-900">{item.nama_dosen}</p>
-                          <p className="font-mono text-[11px] text-slate-500">{item.nip}</p>
-                          {item.kepakaran && item.kepakaran !== "-" && (
-                            <p className="mt-1 text-[11px] font-medium text-sky-700">
-                              {item.kepakaran}
-                            </p>
-                          )}
-                        </td>
-
-                        <td className="px-4 py-4 align-top whitespace-nowrap">
-                          <div className="flex items-center gap-1.5 font-semibold text-slate-900">
-                            <CalendarDays size={13} className="text-slate-400" />
-                            <span>{item.tanggal}</span>
-                          </div>
-                          <p className="mt-0.5 text-[11px] text-slate-500">
-                            {formatTanggalIndonesia(item.tanggal)}
-                          </p>
-                        </td>
-
-                        <td className="px-4 py-4 align-top">
-                          <div className="flex flex-wrap gap-1">
-                            {(item.sesiIds || []).map((sid) => {
-                              const spec = SESI_OPTIONS.find((s) => s.id === sid);
-                              return (
-                                <span
-                                  key={sid}
-                                  title={spec ? `${spec.label} (${spec.time} WIB)` : `Sesi ${sid}`}
-                                  className="rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700"
-                                >
-                                  {spec ? spec.label : `Sesi ${sid}`}
-                                </span>
-                              );
-                            })}
-                          </div>
-                        </td>
-
-                        <td className="px-6 py-4 align-top text-right whitespace-nowrap">
-                          <div className="inline-flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleDelete(item)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 font-semibold text-rose-700 transition-colors hover:bg-rose-100"
-                            >
-                              <Trash2 size={12} />
-                              <span>Hapus</span>
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          )}
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
       </section>
     </div>

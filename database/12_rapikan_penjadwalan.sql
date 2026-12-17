@@ -36,6 +36,7 @@ USE [Penjadwalan Tugas Akhir];
 GO
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
+SET LOCK_TIMEOUT 15000;
 GO
 BEGIN TRANSACTION;
 GO
@@ -79,6 +80,23 @@ GO
 /* ---------------------------------------------------------------------
    2. PRA-CEK: hentikan migrasi bila ada data yang tidak bisa dipetakan
    --------------------------------------------------------------------- */
+-- Jadwal yang mulai di tengah sesi (mis. 10:30) digeser ke awal sesi itu (10:00), hanya bila ruangan
+-- dan semua dosennya tidak punya jadwal lain di sesi tersebut. Sisanya dihentikan oleh pra-cek di bawah.
+IF COL_LENGTH('dbo.Jadwal', 'jam_mulai') IS NOT NULL
+    EXEC(N'
+    UPDATE j SET j.jam_mulai = s.jam_mulai, j.jam_selesai = s.jam_selesai
+    OUTPUT INSERTED.id_jadwal, DELETED.jam_mulai AS jam_lama, INSERTED.jam_mulai AS jam_baru
+    FROM dbo.Jadwal j
+    JOIN dbo.Sesi s ON j.jam_mulai > s.jam_mulai AND j.jam_mulai < s.jam_selesai
+    WHERE NOT EXISTS (
+        SELECT 1 FROM dbo.Jadwal x
+        WHERE x.id_jadwal <> j.id_jadwal AND x.tanggal = j.tanggal
+          AND x.jam_mulai < s.jam_selesai AND x.jam_selesai > s.jam_mulai
+          AND (x.id_ruangan = j.id_ruangan
+               OR EXISTS (SELECT 1 FROM dbo.Menguji a JOIN dbo.Menguji b ON b.nip = a.nip
+                          WHERE a.id_jadwal = j.id_jadwal AND b.id_jadwal = x.id_jadwal)));');
+GO
+
 IF COL_LENGTH('dbo.Jadwal', 'jam_mulai') IS NOT NULL
     EXEC(N'
     IF EXISTS (SELECT 1 FROM dbo.Jadwal j WHERE NOT EXISTS (SELECT 1 FROM dbo.Sesi s WHERE s.jam_mulai = j.jam_mulai))
@@ -272,25 +290,35 @@ GO
 
 IF COL_LENGTH('dbo.Jadwal_Kosong_Sesi', 'sesi_jam') IS NOT NULL
 BEGIN
-    -- 'Sesi 3' / 'Sesi 3 (10:00-11:00)' -> 3
+    -- 'Sesi 3'               -> id_sesi 3
+    -- 'Sesi 2 (10:00-11:30)' -> sesi yang seluruh jamnya berada di dalam 10:00-11:30 (nomor diabaikan,
+    --                           karena label lama memakai jam yang berbeda dengan master Sesi)
+    -- Label yang tidak cocok dengan sesi mana pun dibuang (tidak dipakai generate).
+    CREATE TABLE #sesi_dosen (id_jadwal_kosong INT NOT NULL, id_sesi TINYINT NOT NULL);
+
     EXEC(N'
-    UPDATE dbo.Jadwal_Kosong_Sesi
-    SET id_sesi = TRY_CAST(SUBSTRING(sesi_jam, PATINDEX(''%[0-9]%'', sesi_jam),
-                    PATINDEX(''%[^0-9]%'', SUBSTRING(sesi_jam, PATINDEX(''%[0-9]%'', sesi_jam), 10) + ''x'') - 1) AS TINYINT)
-    WHERE id_sesi IS NULL;
+    INSERT INTO #sesi_dosen (id_jadwal_kosong, id_sesi)
+    SELECT DISTINCT k.id_jadwal_kosong, m.id_sesi
+    FROM dbo.Jadwal_Kosong_Sesi k
+    CROSS APPLY (SELECT CHARINDEX(''('', k.sesi_jam) AS buka) c
+    CROSS APPLY (SELECT
+        CASE WHEN c.buka > 0 THEN TRY_CAST(REPLACE(SUBSTRING(k.sesi_jam, c.buka + 1, 5), ''.'', '':'') AS TIME(0)) END AS mulai,
+        CASE WHEN c.buka > 0 THEN TRY_CAST(REPLACE(SUBSTRING(k.sesi_jam, c.buka + 7, 5), ''.'', '':'') AS TIME(0)) END AS selesai,
+        TRY_CAST(SUBSTRING(k.sesi_jam, PATINDEX(''%[0-9]%'', k.sesi_jam),
+                 PATINDEX(''%[^0-9]%'', SUBSTRING(k.sesi_jam, PATINDEX(''%[0-9]%'', k.sesi_jam), 10) + ''x'') - 1) AS TINYINT) AS nomor) p
+    JOIN dbo.Sesi m
+      ON (p.mulai < p.selesai AND m.jam_mulai >= p.mulai AND m.jam_selesai <= p.selesai)
+      OR ((p.mulai IS NULL OR p.selesai IS NULL) AND m.id_sesi = p.nomor);
 
-    -- Sesi di luar master (tidak dipakai generate) dibuang
-    DELETE s FROM dbo.Jadwal_Kosong_Sesi s
-    WHERE s.id_sesi IS NULL OR NOT EXISTS (SELECT 1 FROM dbo.Sesi m WHERE m.id_sesi = s.id_sesi);
-
-    -- Label berbeda yang menunjuk sesi sama -> sisakan satu
-    ;WITH d AS (SELECT ROW_NUMBER() OVER (PARTITION BY id_jadwal_kosong, id_sesi ORDER BY sesi_jam) AS rn
-                FROM dbo.Jadwal_Kosong_Sesi)
-    DELETE FROM d WHERE rn > 1;');
+    DELETE FROM dbo.Jadwal_Kosong_Sesi;');
 
     IF OBJECT_ID('dbo.PK_Jadwal_Kosong_Sesi', 'PK') IS NOT NULL
         ALTER TABLE dbo.Jadwal_Kosong_Sesi DROP CONSTRAINT PK_Jadwal_Kosong_Sesi;
     ALTER TABLE dbo.Jadwal_Kosong_Sesi DROP COLUMN sesi_jam;
+
+    EXEC(N'INSERT INTO dbo.Jadwal_Kosong_Sesi (id_jadwal_kosong, id_sesi)
+           SELECT id_jadwal_kosong, id_sesi FROM #sesi_dosen;');
+    DROP TABLE #sesi_dosen;
 END;
 GO
 
@@ -440,6 +468,131 @@ JOIN dbo.Status_Sidang ss ON ss.nim = j.nim AND ss.jenis_sidang = j.jenis_sidang
 JOIN dbo.Mahasiswa m      ON m.nim = j.nim
 JOIN dbo.Sesi s           ON s.id_sesi = j.id_sesi
 JOIN dbo.Ruangan r        ON r.id_ruangan = j.id_ruangan;
+GO
+
+/* ---------------------------------------------------------------------
+   11. VIEW & PROSEDUR LAMA yang membaca kolom yang dihapus
+       (tidak dipakai backend; disesuaikan supaya tetap bisa dijalankan)
+   --------------------------------------------------------------------- */
+CREATE OR ALTER VIEW dbo.vw_Jadwal_Lengkap
+AS
+SELECT  j.id_jadwal,
+        j.jenis_sidang,
+        j.tanggal,
+        s.jam_mulai,
+        s.jam_selesai,
+        mhs.nim,
+        mhs.nama     AS nama_mahasiswa,
+        r.nama_ruangan,
+        STRING_AGG(d.nama, N', ') AS dosen_penguji
+FROM    dbo.Jadwal j
+JOIN    dbo.Sesi      s   ON s.id_sesi = j.id_sesi
+JOIN    dbo.Mahasiswa mhs ON mhs.nim = j.nim
+JOIN    dbo.Ruangan   r   ON r.id_ruangan = j.id_ruangan
+LEFT JOIN dbo.Menguji m   ON m.id_jadwal = j.id_jadwal
+LEFT JOIN dbo.Dosen   d   ON d.nip = m.nip
+GROUP BY j.id_jadwal, j.jenis_sidang, j.tanggal, s.jam_mulai, s.jam_selesai,
+         mhs.nim, mhs.nama, r.nama_ruangan;
+GO
+
+CREATE OR ALTER VIEW dbo.vw_Jadwal_Kosong_Ruangan
+AS
+SELECT  k.id_jadwal_kosong_ruangan,
+        r.id_ruangan,
+        r.nama_ruangan,
+        k.hari,
+        k.jam_mulai,
+        k.jam_selesai,
+        k.keterangan,
+        k.dibuat_pada
+FROM    dbo.Jadwal_Kosong_Ruangan k
+JOIN    dbo.Ruangan r ON r.id_ruangan = k.id_ruangan;
+GO
+
+-- Bentrok ruangan & dosen kini dicek per sesi; jam mengikuti master Sesi
+CREATE OR ALTER PROCEDURE dbo.sp_TambahJadwal
+    @nim            VARCHAR(15),
+    @id_ruangan     INT,
+    @jenis_sidang   NVARCHAR(20),
+    @tanggal        DATE,
+    @id_sesi        TINYINT,
+    @nip_penguji1   VARCHAR(25),
+    @nip_penguji2   VARCHAR(25) = NULL,
+    @id_jadwal_baru INT = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Sesi WHERE id_sesi = @id_sesi)
+        THROW 50001, N'Sesi tidak ditemukan.', 1;
+
+    IF @nip_penguji2 IS NOT NULL AND @nip_penguji2 = @nip_penguji1
+        THROW 50002, N'Dosen penguji 1 dan 2 tidak boleh sama.', 1;
+
+    BEGIN TRAN;
+
+    IF EXISTS (SELECT 1 FROM dbo.Jadwal WITH (UPDLOCK, HOLDLOCK)
+               WHERE id_ruangan = @id_ruangan AND tanggal = @tanggal AND id_sesi = @id_sesi)
+    BEGIN
+        ROLLBACK TRAN;
+        THROW 50003, N'Ruangan sudah dipakai pada tanggal dan sesi tersebut.', 1;
+    END
+
+    IF EXISTS (SELECT 1 FROM dbo.Jadwal WHERE nim = @nim AND jenis_sidang = @jenis_sidang)
+    BEGIN
+        ROLLBACK TRAN;
+        THROW 50004, N'Mahasiswa sudah memiliki jadwal untuk jenis sidang ini.', 1;
+    END
+
+    IF EXISTS (SELECT 1
+               FROM dbo.Menguji m
+               JOIN dbo.Jadwal  j ON j.id_jadwal = m.id_jadwal
+               WHERE m.nip IN (@nip_penguji1, @nip_penguji2)
+                 AND j.tanggal = @tanggal AND j.id_sesi = @id_sesi)
+    BEGIN
+        ROLLBACK TRAN;
+        THROW 50005, N'Salah satu dosen penguji sudah menguji pada tanggal dan sesi tersebut.', 1;
+    END
+
+    INSERT INTO dbo.Jadwal (nim, id_ruangan, jenis_sidang, tanggal, id_sesi)
+    VALUES (@nim, @id_ruangan, @jenis_sidang, @tanggal, @id_sesi);
+
+    SET @id_jadwal_baru = SCOPE_IDENTITY();
+
+    -- urutan 1-2 = pembimbing, 3-4 = penguji
+    INSERT INTO dbo.Menguji (id_jadwal, nip, peran, urutan) VALUES (@id_jadwal_baru, @nip_penguji1, N'Penguji', 3);
+    IF @nip_penguji2 IS NOT NULL
+        INSERT INTO dbo.Menguji (id_jadwal, nip, peran, urutan) VALUES (@id_jadwal_baru, @nip_penguji2, N'Penguji', 4);
+
+    COMMIT TRAN;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_AjukanReschedule
+    @nip        VARCHAR(25),
+    @id_jadwal  INT,
+    @alasan     NVARCHAR(500),
+    @tanggal    DATE,
+    @id_sesi    TINYINT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Menguji WHERE id_jadwal = @id_jadwal AND nip = @nip)
+        THROW 50010, N'Dosen bukan penguji pada jadwal ini, tidak dapat mengajukan reschedule.', 1;
+
+    IF @tanggal < CAST(GETDATE() AS DATE)
+        THROW 50011, N'Tanggal usulan tidak boleh di masa lalu.', 1;
+
+    INSERT INTO dbo.Reschedule (nip, id_jadwal, alasan, tanggal, id_sesi)
+    VALUES (@nip, @id_jadwal, @alasan, @tanggal, @id_sesi);
+END;
+GO
+
+-- Mengisi Jadwal_Kosong_Dosen.id_jadwal yang sudah dihapus (bagian 5b)
+IF OBJECT_ID('dbo.sp_AmbilJadwalKosong', 'P') IS NOT NULL
+    DROP PROCEDURE dbo.sp_AmbilJadwalKosong;
 GO
 
 COMMIT TRANSACTION;

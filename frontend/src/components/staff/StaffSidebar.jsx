@@ -11,6 +11,7 @@ import {
   FolderOpen,
   SlidersHorizontal,
   Building2,
+  CalendarSync,
 } from "lucide-react";
 import { SidebarShell, SidebarSection, SidebarItem, SidebarGroup } from "../SidebarShell";
 
@@ -47,6 +48,7 @@ export default function StaffSidebar({ isRoleAdminTA, isRoleDosen, activeMenu, o
             activeId={activeMenu}
             onSelect={onSelect}
           />
+          {item("perubahan_jadwal", "Perubahan Jadwal", CalendarSync)}
           {item("jadwal_rekognisi", "Jadwal Rekognisi", CalendarClock)}
           {item("constraint_dosen", "Constraint Jadwal Dosen", SlidersHorizontal)}
           {item("sync_google_sheets", "Jadwal Ruangan", Building2)}

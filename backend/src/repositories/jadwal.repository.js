@@ -308,9 +308,11 @@ async function simpanJadwal(daftarJadwal) {
         .input('tgl', sql.VarChar(10), j.tanggal)
         .input('sesi', sql.TinyInt, j.id_sesi)
         .input('sesi_akhir', sql.TinyInt, sesiAkhir)
-        .query(`INSERT INTO dbo.Jadwal (nim, id_ruangan, jenis_sidang, tanggal, id_sesi, id_sesi_selesai)
-                OUTPUT inserted.id_jadwal
-                VALUES (@nim, @ruang, @jenis, CAST(@tgl AS DATE), @sesi, @sesi_akhir)`);
+        .query(`DECLARE @inserted TABLE (id_jadwal INT);
+                INSERT INTO dbo.Jadwal (nim, id_ruangan, jenis_sidang, tanggal, id_sesi, id_sesi_selesai)
+                OUTPUT inserted.id_jadwal INTO @inserted
+                VALUES (@nim, @ruang, @jenis, CAST(@tgl AS DATE), @sesi, @sesi_akhir);
+                SELECT id_jadwal FROM @inserted;`);
       j.id_jadwal = r.recordset[0].id_jadwal;
       const jumlahPembimbing = (j.pembimbing || []).length;
       for (const [idx, nip] of j.dosen.entries()) {

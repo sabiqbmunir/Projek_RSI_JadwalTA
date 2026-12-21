@@ -25,8 +25,8 @@ const uploadPendaftaranBodySchema = z.object({
     jenis_sidang: z.preprocess(
         normalizeJenisSidang,
         z.enum(JENIS_SIDANG_VALID, {
-            required_error: 'Jenis sidang wajib diisi (Sempro, Semhas, atau Sidang TA)',
-            invalid_type_error: 'Jenis sidang harus berupa Sempro, Semhas, atau Sidang TA'
+            required_error: 'Jenis sidang wajib diisi (Sempro, Semhas, Sidang TA, atau SidangTA_Rekognisi)',
+            invalid_type_error: 'Jenis sidang harus berupa Sempro, Semhas, Sidang TA, atau SidangTA_Rekognisi'
         })
     ),
     jenis_dokumen: z
@@ -41,7 +41,7 @@ const listPendaftaranQuerySchema = z.object({
         .preprocess(
             normalizeJenisSidang,
             z.enum(JENIS_SIDANG_VALID, {
-                invalid_type_error: 'Filter jenis sidang harus Sempro, Semhas, atau Sidang TA'
+                invalid_type_error: 'Filter jenis sidang harus Sempro, Semhas, Sidang TA, atau SidangTA_Rekognisi'
             })
         )
         .optional(),
@@ -54,8 +54,8 @@ const requiredJenisSidangQuerySchema = z
         jenis_sidang: z.preprocess(
             normalizeJenisSidang,
             z.enum(JENIS_SIDANG_VALID, {
-                required_error: 'Parameter query jenis_sidang wajib diisi (Sempro, Semhas, atau Sidang TA)',
-                invalid_type_error: 'Parameter query jenis_sidang harus berupa Sempro, Semhas, atau Sidang TA'
+                required_error: 'Parameter query jenis_sidang wajib diisi (Sempro, Semhas, Sidang TA, atau SidangTA_Rekognisi)',
+                invalid_type_error: 'Parameter query jenis_sidang harus berupa Sempro, Semhas, Sidang TA, atau SidangTA_Rekognisi'
             })
         )
     })
@@ -75,8 +75,8 @@ function requireJenisSidangBodyOrQuery(req, res, next) {
     if (!hasBody && !hasQuery) {
         return errorResponse(
             res,
-            'Parameter jenis_sidang wajib diisi pada body atau query (Sempro, Semhas, atau Sidang TA)',
-            [{ field: 'jenis_sidang', message: 'Parameter jenis_sidang wajib diisi (Sempro, Semhas, atau Sidang TA)' }],
+            'Parameter jenis_sidang wajib diisi pada body atau query (Sempro, Semhas, Sidang TA, atau SidangTA_Rekognisi)',
+            [{ field: 'jenis_sidang', message: 'Parameter jenis_sidang wajib diisi (Sempro, Semhas, Sidang TA, atau SidangTA_Rekognisi)' }],
             400,
             'ERR-VAL-02'
         );
@@ -88,7 +88,7 @@ function requireJenisSidangBodyOrQuery(req, res, next) {
     if (hasBody && !JENIS_SIDANG_VALID.includes(normBody)) {
         return errorResponse(
             res,
-            'Nilai jenis_sidang pada body harus berupa Sempro, Semhas, atau Sidang TA',
+            'Nilai jenis_sidang pada body harus berupa Sempro, Semhas, Sidang TA, atau SidangTA_Rekognisi',
             [{ field: 'jenis_sidang', message: 'Jenis sidang tidak valid' }],
             400,
             'ERR-VAL-02'
@@ -98,7 +98,7 @@ function requireJenisSidangBodyOrQuery(req, res, next) {
     if (hasQuery && !JENIS_SIDANG_VALID.includes(normQuery)) {
         return errorResponse(
             res,
-            'Nilai jenis_sidang pada query harus berupa Sempro, Semhas, atau Sidang TA',
+            'Nilai jenis_sidang pada query harus berupa Sempro, Semhas, Sidang TA, atau SidangTA_Rekognisi',
             [{ field: 'jenis_sidang', message: 'Jenis sidang tidak valid' }],
             400,
             'ERR-VAL-02'
@@ -119,10 +119,6 @@ function requireJenisSidangBodyOrQuery(req, res, next) {
     next();
 }
 
-const listRekognisiQuerySchema = z.object({
-    nim: z.string().trim().max(15).optional()
-});
-
 module.exports = {
     JENIS_SIDANG_VALID,
     BERKAS_STATUS_VALID,
@@ -132,6 +128,5 @@ module.exports = {
     listPendaftaranQuerySchema,
     requiredJenisSidangQuerySchema,
     requireJenisSidangBodyOrQuery,
-    listRekognisiQuerySchema,
     updateBerkasStatusBodySchema
 };

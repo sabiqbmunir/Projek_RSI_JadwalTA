@@ -8,6 +8,7 @@ const { STATUS_SIDANG, PROGRESS_STATUS_BY_JENIS, isFinalStatus } = require('../u
 
 const normalisasiJenis = (v) => {
   const s = String(v || '').toLowerCase().replace(/[^a-z]/g, '');
+  if (s.includes('rekognisi')) return 'SidangTA_Rekognisi';
   if (s.includes('sempro')) return 'Sempro';
   if (s.includes('semhas') || s.includes('seminarhasil')) return 'Semhas';
   if (s.includes('tugasakhir') || s.includes('sidangta') || s.includes('sidangakhir') || s === 'ta') return 'Sidang TA';
@@ -43,7 +44,7 @@ function galatGenerateTerkunci() {
 
 /**
  * Jumlah jadwal aktif yang belum selesai (0 = Generate boleh dijalankan).
- * Tanpa jenisSidang: semua jenis (Generate Jadwal berlaku untuk Sempro, Semhas, dan Sidang TA sekaligus).
+ * Tanpa jenisSidang: semua jenis yang dijadwalkan (Sempro, Sidang TA, dan SidangTA_Rekognisi).
  */
 async function hitungJadwalBelumSelesai(jenisSidang = null, tx = null) {
   const sql = getSql();
@@ -81,22 +82,26 @@ async function ambilData({ tanggalAwal, tanggalAkhir, jenisSidang }) {
 
   // Hanya mahasiswa dengan berkas pendaftaran berstatus 'approve' yang boleh dijadwalkan
   const [mhs, jadwalAda, pemb, dsn, kpk, rng, halangan, pemakaian, terpakai, sesi] = await Promise.all([
-    // Status berkas & Status_Sidang ketiga tahap; syaratnya dicek di utils/kelayakanSidang.js
+    // Status berkas & Status_Sidang seluruh tahap; syaratnya dicek di utils/kelayakanSidang.js
     q(`SELECT m.nim, m.nama, tp.topik,
-              s1.[status] AS st_sempro, s2.[status] AS st_semhas, s3.[status] AS st_ta,
+              s1.[status] AS st_sempro, s2.[status] AS st_semhas, s3.[status] AS st_ta, s4.[status] AS st_ta_rek,
               CASE WHEN EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran_Sempro b WHERE b.nim = m.nim) THEN 1 ELSE 0 END AS ada_sempro,
               CASE WHEN EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran_Semhas b WHERE b.nim = m.nim) THEN 1 ELSE 0 END AS ada_semhas,
               CASE WHEN EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran_SidangTA b WHERE b.nim = m.nim) THEN 1 ELSE 0 END AS ada_ta,
+              CASE WHEN EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran_SidangTA_Rekognisi b WHERE b.nim = m.nim) THEN 1 ELSE 0 END AS ada_ta_rek,
               CASE WHEN EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran_Sempro b
                                 WHERE b.nim = m.nim AND LOWER(LTRIM(RTRIM(ISNULL(b.[status], '')))) = 'approve') THEN 1 ELSE 0 END AS ok_sempro,
               CASE WHEN EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran_Semhas b
                                 WHERE b.nim = m.nim AND LOWER(LTRIM(RTRIM(ISNULL(b.[status], '')))) = 'approve') THEN 1 ELSE 0 END AS ok_semhas,
               CASE WHEN EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran_SidangTA b
-                                WHERE b.nim = m.nim AND LOWER(LTRIM(RTRIM(ISNULL(b.[status], '')))) = 'approve') THEN 1 ELSE 0 END AS ok_ta
+                                WHERE b.nim = m.nim AND LOWER(LTRIM(RTRIM(ISNULL(b.[status], '')))) = 'approve') THEN 1 ELSE 0 END AS ok_ta,
+              CASE WHEN EXISTS (SELECT 1 FROM dbo.Berkas_Pendaftaran_SidangTA_Rekognisi b
+                                WHERE b.nim = m.nim AND LOWER(LTRIM(RTRIM(ISNULL(b.[status], '')))) = 'approve') THEN 1 ELSE 0 END AS ok_ta_rek
        FROM dbo.Mahasiswa m
        LEFT JOIN dbo.Status_Sidang s1 ON s1.nim = m.nim AND s1.jenis_sidang = N'Sempro'
        LEFT JOIN dbo.Status_Sidang s2 ON s2.nim = m.nim AND s2.jenis_sidang = N'Semhas'
        LEFT JOIN dbo.Status_Sidang s3 ON s3.nim = m.nim AND s3.jenis_sidang = N'Sidang TA'
+       LEFT JOIN dbo.Status_Sidang s4 ON s4.nim = m.nim AND s4.jenis_sidang = N'SidangTA_Rekognisi'
        OUTER APPLY (SELECT TOP 1 t.topik FROM dbo.Topik_Skripsi t WHERE t.nim = m.nim) tp
        ORDER BY m.nim ASC`),
     q(`SELECT j.nim, j.jenis_sidang FROM dbo.Jadwal j
@@ -110,7 +115,7 @@ async function ambilData({ tanggalAwal, tanggalAkhir, jenisSidang }) {
     constraintRepository.listHalangan({ tanggalAwal, tanggalAkhir }),
     // Pemakaian ruangan (migrasi 22): ruangan kosong kecuali dipakai (impor Sheets / input admin)
     pemakaianRuanganRepository.list({ tanggalAwal, tanggalAkhir }),
-    q(`SELECT j.id_ruangan, j.tanggal, j.id_sesi, mg.nip
+    q(`SELECT j.id_ruangan, j.tanggal, j.id_sesi, ISNULL(j.id_sesi_selesai, j.id_sesi) AS id_sesi_selesai, mg.nip
        FROM dbo.Jadwal j
        LEFT JOIN dbo.Menguji mg ON mg.id_jadwal = j.id_jadwal
        WHERE j.diarsipkan = 0 AND j.tanggal BETWEEN CAST(@a AS DATE) AND CAST(@b AS DATE)`,
@@ -129,11 +134,17 @@ async function ambilData({ tanggalAwal, tanggalAkhir, jenisSidang }) {
   const mahasiswa = [];
   for (const m of mhs.recordset) {
     const kondisi = {
-      status: { Sempro: m.st_sempro, Semhas: m.st_semhas, 'Sidang TA': m.st_ta },
+      status: {
+        Sempro: m.st_sempro,
+        Semhas: m.st_semhas,
+        'Sidang TA': m.st_ta,
+        SidangTA_Rekognisi: m.st_ta_rek,
+      },
       berkas: {
         Sempro: { ada: Boolean(m.ada_sempro), approve: Boolean(m.ok_sempro) },
         Semhas: { ada: Boolean(m.ada_semhas), approve: Boolean(m.ok_semhas) },
         'Sidang TA': { ada: Boolean(m.ada_ta), approve: Boolean(m.ok_ta) },
+        SidangTA_Rekognisi: { ada: Boolean(m.ada_ta_rek), approve: Boolean(m.ok_ta_rek) },
       },
     };
     const jenis = daftarJenis.find((j) => !sudah.has(`${m.nim}|${j}`) && layakDijadwalkan(j, kondisi));
@@ -167,13 +178,16 @@ async function ambilData({ tanggalAwal, tanggalAkhir, jenisSidang }) {
   // Pemakaian ruangan per id_ruangan (utils/pemakaianRuangan.js)
   const pemakaianRuangan = petaPemakaian(pemakaian);
 
-  // Slot yang sudah terpakai jadwal tersimpan
+  // Slot yang sudah terpakai jadwal tersimpan (mencakup seluruh sesi dari id_sesi..id_sesi_selesai)
   const ruanganTerpakai = new Set();
   const dosenTerpakai = new Set();
   terpakai.recordset.forEach((r) => {
     const tgl = tglStr(r.tanggal);
-    ruanganTerpakai.add(`${r.id_ruangan}|${tgl}|${r.id_sesi}`);
-    if (r.nip) dosenTerpakai.add(`${r.nip}|${tgl}|${r.id_sesi}`);
+    const sesiAkhir = Number(r.id_sesi_selesai || r.id_sesi);
+    for (let sid = Number(r.id_sesi); sid <= sesiAkhir; sid++) {
+      ruanganTerpakai.add(`${r.id_ruangan}|${tgl}|${sid}`);
+      if (r.nip) dosenTerpakai.add(`${r.nip}|${tgl}|${sid}`);
+    }
   });
 
   return {
@@ -226,12 +240,14 @@ async function simpanJadwal(daftarJadwal) {
     if ((await hitungJadwalBelumSelesai(null, tx)) > 0) throw galatGenerateTerkunci();
 
     for (const j of daftarJadwal) {
+      const sesiAkhir = Number(j.id_sesi_selesai || j.id_sesi);
       const cekReq = new sql.Request(tx)
         .input('nim', sql.VarChar(15), j.nim)
         .input('ruang', sql.Int, j.id_ruangan)
         .input('jenis', sql.NVarChar(20), j.jenis_sidang)
         .input('tgl', sql.VarChar(10), j.tanggal)
-        .input('sesi', sql.TinyInt, j.id_sesi);
+        .input('sesi', sql.TinyInt, j.id_sesi)
+        .input('sesi_akhir', sql.TinyInt, sesiAkhir);
       const nipParams = j.dosen.map((nip, idx) => {
         cekReq.input(`nip_${idx}`, sql.VarChar(25), nip);
         return `@nip_${idx}`;
@@ -243,15 +259,17 @@ async function simpanJadwal(daftarJadwal) {
                             WHERE jx.nim = @nim AND jx.jenis_sidang = @jenis AND jx.diarsipkan = 0
                               AND ISNULL(sx.[status], N'') NOT LIKE N'Tidak Lulus %') THEN 1 ELSE 0 END AS mhs_ada,
           CASE WHEN EXISTS (SELECT 1 FROM dbo.Jadwal WITH (UPDLOCK, HOLDLOCK)
-                            WHERE id_ruangan = @ruang AND tanggal = CAST(@tgl AS DATE) AND id_sesi = @sesi AND diarsipkan = 0)
+                            WHERE id_ruangan = @ruang AND tanggal = CAST(@tgl AS DATE) AND diarsipkan = 0
+                              AND id_sesi <= @sesi_akhir AND ISNULL(id_sesi_selesai, id_sesi) >= @sesi)
                THEN 1 ELSE 0 END AS ruang_bentrok,
           (SELECT TOP 1 mg.nip FROM dbo.Jadwal jj
              JOIN dbo.Menguji mg ON mg.id_jadwal = jj.id_jadwal
-            WHERE jj.tanggal = CAST(@tgl AS DATE) AND jj.id_sesi = @sesi AND jj.diarsipkan = 0
+            WHERE jj.tanggal = CAST(@tgl AS DATE) AND jj.diarsipkan = 0
+              AND jj.id_sesi <= @sesi_akhir AND ISNULL(jj.id_sesi_selesai, jj.id_sesi) >= @sesi
               AND mg.nip IN (${nipParams.length > 0 ? nipParams.join(', ') : 'NULL'})) AS dosen_bentrok
       `);
       const c = cek.recordset[0];
-      const slot = `${j.tanggal} ${j.nama_sesi || `Sesi ${j.id_sesi}`}`;
+      const slot = `${j.tanggal} ${j.nama_sesi || (sesiAkhir > j.id_sesi ? `Sesi ${j.id_sesi} - Sesi ${sesiAkhir}` : `Sesi ${j.id_sesi}`)}`;
       if (c.mhs_ada) {
         dilewati.push({ nim: j.nim, nama: j.nama, alasan: `Sudah memiliki jadwal ${j.jenis_sidang} (kemungkinan dibuat proses generate lain)` });
         continue;
@@ -289,9 +307,10 @@ async function simpanJadwal(daftarJadwal) {
         .input('jenis', sql.NVarChar(20), j.jenis_sidang)
         .input('tgl', sql.VarChar(10), j.tanggal)
         .input('sesi', sql.TinyInt, j.id_sesi)
-        .query(`INSERT INTO dbo.Jadwal (nim, id_ruangan, jenis_sidang, tanggal, id_sesi)
+        .input('sesi_akhir', sql.TinyInt, sesiAkhir)
+        .query(`INSERT INTO dbo.Jadwal (nim, id_ruangan, jenis_sidang, tanggal, id_sesi, id_sesi_selesai)
                 OUTPUT inserted.id_jadwal
-                VALUES (@nim, @ruang, @jenis, CAST(@tgl AS DATE), @sesi)`);
+                VALUES (@nim, @ruang, @jenis, CAST(@tgl AS DATE), @sesi, @sesi_akhir)`);
       j.id_jadwal = r.recordset[0].id_jadwal;
       const jumlahPembimbing = (j.pembimbing || []).length;
       for (const [idx, nip] of j.dosen.entries()) {
@@ -337,9 +356,11 @@ async function getJadwalList({ jenisSidang = null, nip = null, nim = null } = {}
       j.jenis_sidang,
       j.tanggal,
       j.id_sesi,
+      ISNULL(j.id_sesi_selesai, j.id_sesi) AS id_sesi_selesai,
       s.nama_sesi,
+      s2.nama_sesi AS nama_sesi_akhir,
       s.jam_mulai,
-      s.jam_selesai,
+      s2.jam_selesai,
       j.id_ruangan,
       r.nama_ruangan,
       mhs.nim,
@@ -359,6 +380,7 @@ async function getJadwalList({ jenisSidang = null, nip = null, nim = null } = {}
     LEFT JOIN dbo.Status_Sidang ss ON ss.nim = j.nim AND ss.jenis_sidang = j.jenis_sidang
     JOIN dbo.Ruangan r ON r.id_ruangan = j.id_ruangan
     JOIN dbo.Sesi s ON s.id_sesi = j.id_sesi
+    JOIN dbo.Sesi s2 ON s2.id_sesi = ISNULL(j.id_sesi_selesai, j.id_sesi)
     LEFT JOIN dbo.Menguji mg ON mg.id_jadwal = j.id_jadwal
     LEFT JOIN dbo.Dosen d ON d.nip = mg.nip
     ${whereSql}
@@ -368,12 +390,14 @@ async function getJadwalList({ jenisSidang = null, nip = null, nim = null } = {}
   const byId = new Map();
   for (const row of res.recordset) {
     if (!byId.has(row.id_jadwal)) {
+      const sesiAkhir = row.id_sesi_selesai || row.id_sesi;
       byId.set(row.id_jadwal, {
         id_jadwal: row.id_jadwal,
         jenis_sidang: row.jenis_sidang,
         tanggal: tglStr(row.tanggal),
         id_sesi: row.id_sesi,
-        nama_sesi: row.nama_sesi,
+        id_sesi_selesai: sesiAkhir,
+        nama_sesi: sesiAkhir !== row.id_sesi ? `${row.nama_sesi} - ${row.nama_sesi_akhir}` : row.nama_sesi,
         jam_mulai: formatTimeShort(row.jam_mulai),
         jam_selesai: formatTimeShort(row.jam_selesai),
         id_ruangan: row.id_ruangan,

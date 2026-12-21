@@ -72,6 +72,27 @@ const STATUS_META = {
     description:
       "Dinyatakan tidak lulus Sidang Akhir oleh Admin pada daftar nilai.",
   },
+  "Sedang Mengikuti Sidang Akhir Rekognisi": {
+    badgeClass: "border-sky-200 bg-sky-100 text-sky-800",
+    cardClass: "border-sky-200 bg-sky-50/60",
+    icon: PlayCircle,
+    description:
+      "Bukti rekognisi Sidang TA telah disetujui Admin tanpa perlu Turnitin.",
+  },
+  "Lulus Sidang Akhir Rekognisi": {
+    badgeClass: "border-emerald-200 bg-emerald-100 text-emerald-800",
+    cardClass: "border-emerald-200 bg-emerald-50/60",
+    icon: Award,
+    description:
+      "Dinyatakan lulus Sidang Akhir Rekognisi oleh Admin pada daftar nilai.",
+  },
+  "Tidak Lulus Sidang Akhir Rekognisi": {
+    badgeClass: "border-rose-200 bg-rose-100 text-rose-800",
+    cardClass: "border-rose-200 bg-rose-50/60",
+    icon: XCircle,
+    description:
+      "Dinyatakan tidak lulus Sidang Akhir Rekognisi oleh Admin pada daftar nilai.",
+  },
 };
 
 function getStatusMeta(statusText) {
@@ -125,10 +146,12 @@ export default function MahasiswaProfil({ currentUser, onRefreshProfile }) {
     statusSempro: currentUser?.status_sempro || "Belum Mengikuti Sidang",
     statusSemhas: currentUser?.status_semhas || "Belum Mengikuti Sidang",
     statusSidangTA: currentUser?.status_sidang_ta || "Belum Mengikuti Sidang",
+    statusSidangTARekognisi: currentUser?.status_sidang_ta_rekognisi || "Belum Mengikuti Sidang",
     statusSekarang: currentUser?.status_sekarang || "Belum Mengikuti Sidang",
     berkasSempro: currentUser?.status_berkas_sempro || null,
     berkasSemhas: currentUser?.status_berkas_semhas || null,
     berkasSidangTA: currentUser?.status_berkas_sidang_ta || null,
+    berkasSidangTARekognisi: currentUser?.status_berkas_sidang_ta_rekognisi || null,
   };
 
   const currentMeta = getStatusMeta(m.statusSekarang);
@@ -159,6 +182,11 @@ export default function MahasiswaProfil({ currentUser, onRefreshProfile }) {
       title: "Tahap 3 — Sidang Akhir (Sidang TA)",
       status: m.statusSidangTA,
       berkas: formatBerkasLabel(m.berkasSidangTA),
+    },
+    {
+      title: "Tahap 4 — Sidang Akhir Rekognisi",
+      status: m.statusSidangTARekognisi,
+      berkas: formatBerkasLabel(m.berkasSidangTARekognisi),
     },
   ];
 
@@ -230,7 +258,7 @@ export default function MahasiswaProfil({ currentUser, onRefreshProfile }) {
         {/* Rincian Status Per Tahap */}
         <div className="mt-6 border-t border-slate-100 pt-6">
           <p className="info-label mb-3">Rincian Status Per Tahap Sidang</p>
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             {stages.map((stage) => {
               const meta = getStatusMeta(stage.status);
               return (

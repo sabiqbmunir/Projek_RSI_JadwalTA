@@ -1,7 +1,5 @@
 import { useMemo, useState } from "react";
 import { ChevronsUpDown, ChevronLeft, ChevronRight } from "lucide-react";
-import { useJadwalRekognisi } from "../RekognisiShared.jsx";
-import JadwalRekognisiMahasiswa from "./JadwalRekognisiMahasiswa.jsx";
 
 const PER_PAGE = 8;
 
@@ -16,11 +14,9 @@ function SortHead({ children }) {
 
 const dash = (v) => (v === undefined || v === null || v === "" ? "-" : v);
 
-export default function MahasiswaJadwalTA({ jadwalList = [], jadwalLoading = false }) {
+export default function MahasiswaJadwalTA({ jadwalList = [] }) {
   const [tab, setTab] = useState("seminar");
   const [page, setPage] = useState(1);
-  // Jadwal penilaian rekognisi (dosen penilai + deadline) ikut tampil di halaman Jadwal TA
-  const rekognisi = useJadwalRekognisi();
 
   const TABS = useMemo(() => {
     const mapRow = (item) => ({
@@ -39,14 +35,14 @@ export default function MahasiswaJadwalTA({ jadwalList = [], jadwalLoading = fal
         data: jadwalList.filter((j) => j.jenis_sidang === "Sempro").map(mapRow),
       },
       {
-        key: "semhas",
-        label: "Seminar Hasil",
-        data: jadwalList.filter((j) => j.jenis_sidang === "Semhas").map(mapRow),
-      },
-      {
         key: "sidang",
         label: "Sidang TA",
         data: jadwalList.filter((j) => j.jenis_sidang === "Sidang TA").map(mapRow),
+      },
+      {
+        key: "rekognisi",
+        label: "Sidang TA Rekognisi",
+        data: jadwalList.filter((j) => j.jenis_sidang === "SidangTA_Rekognisi").map(mapRow),
       },
     ];
   }, [jadwalList]);
@@ -75,7 +71,7 @@ export default function MahasiswaJadwalTA({ jadwalList = [], jadwalLoading = fal
       <div className="card-shadow rounded-2xl border border-slate-200/90 bg-white px-8 py-5 shadow-xs">
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">Jadwal Ujian TA</h1>
         <p className="mt-1 text-xs text-slate-500">
-          Jadwal pelaksanaan Seminar Proposal, Seminar Hasil, dan Sidang Tugas Akhir mahasiswa.
+          Jadwal pelaksanaan Seminar Proposal, Sidang Tugas Akhir, dan Sidang Tugas Akhir Rekognisi mahasiswa.
         </p>
       </div>
 
@@ -201,10 +197,6 @@ export default function MahasiswaJadwalTA({ jadwalList = [], jadwalLoading = fal
           </nav>
         </div>
       </div>
-
-      {(rekognisi.loading || rekognisi.error || rekognisi.rows.length > 0) && (
-        <JadwalRekognisiMahasiswa rows={rekognisi.rows} loading={rekognisi.loading} error={rekognisi.error} />
-      )}
     </div>
   );
 }

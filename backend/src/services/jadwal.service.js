@@ -1,5 +1,5 @@
 /**
- * jadwal.service.js - Generate Jadwal (Sempro, Semhas, dan Sidang TA sekaligus).
+ * jadwal.service.js - Generate Jadwal (Sempro, Sidang TA, dan SidangTA_Rekognisi sekaligus; Semhas tidak dijadwalkan).
  *
  * Alur (revisi):
  *   1. generate() = PREVIEW: menyusun jadwal semua jenis sidang dari tanggal mulai, tanpa menyimpan.
@@ -10,7 +10,7 @@
  */
 const repo = require('../repositories/jadwal.repository');
 const authRepository = require('../repositories/auth.repository');
-const { generateJadwal, daftarHariKerja, MAKS_HARI_KERJA, JUMLAH_PEMBIMBING, JUMLAH_PENGUJI } = require('../utils/scheduler');
+const { generateJadwal, daftarHariKerja, MAKS_HARI_KERJA, JUMLAH_PEMBIMBING, JUMLAH_SESI, JUMLAH_PENGUJI } = require('../utils/scheduler');
 const { terhalang } = require('../utils/halangan');
 const { ruanganKosong } = require('../utils/pemakaianRuangan');
 
@@ -19,9 +19,9 @@ function galat(message, statusCode, errorCode) {
 }
 
 const hariIniWib = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
-const URUT_JENIS = ['Sempro', 'Semhas', 'Sidang TA'];
+const URUT_JENIS = ['Sempro', 'Sidang TA', 'SidangTA_Rekognisi'];
 
-/** { Sempro: n, Semhas: n, 'Sidang TA': n } */
+/** { Sempro: n, 'Sidang TA': n, SidangTA_Rekognisi: n } */
 const hitungPerJenis = (rows) =>
   Object.fromEntries(URUT_JENIS.map((j) => [j, rows.filter((r) => r.jenis_sidang === j).length]));
 
@@ -72,6 +72,8 @@ async function simpan({ jadwal: kiriman, userEmail = 'system', ip = '127.0.0.1' 
   const dosenMap = new Map(data.dosen.map((d) => [d.nip, d]));
   const ruanganMap = new Map(data.ruangan.map((r) => [Number(r.id_ruangan), r]));
   const sesiMap = new Map(data.sesi.map((s) => [Number(s.id_sesi), s]));
+  const sesiOrdered = [...data.sesi].sort((a, b) => a.mulai - b.mulai || a.id_sesi - b.id_sesi);
+  const sesiIdxMap = new Map(sesiOrdered.map((s, idx) => [Number(s.id_sesi), idx]));
   const hariIni = hariIniWib();
 
   const valid = [];
@@ -83,7 +85,13 @@ async function simpan({ jadwal: kiriman, userEmail = 'system', ip = '127.0.0.1' 
   for (const k of kiriman) {
     const m = kandidat.get(k.nim);
     const tolak = (alasan) => ditolak.push({ nim: k.nim, nama: m?.nama || k.nim, jenis_sidang: k.jenis_sidang, alasan });
-    const s = sesiMap.get(Number(k.id_sesi));
+    const startIdx = sesiIdxMap.get(Number(k.id_sesi));
+    const butuhSesi = JUMLAH_SESI[k.jenis_sidang] || 1;
+    const slotSesi = startIdx !== undefined && startIdx + butuhSesi <= sesiOrdered.length
+      ? sesiOrdered.slice(startIdx, startIdx + butuhSesi)
+      : null;
+    const slotUtuh = slotSesi && slotSesi.every((ss, idx) => idx === 0
+      || (ss.mulai === slotSesi[idx - 1].selesai && ss.id_sesi === slotSesi[idx - 1].id_sesi + 1));
     const r = ruanganMap.get(Number(k.id_ruangan));
     const hari = new Date(`${k.tanggal}T00:00:00Z`).getUTCDay();
 
@@ -94,7 +102,16 @@ async function simpan({ jadwal: kiriman, userEmail = 'system', ip = '127.0.0.1' 
       continue;
     }
     if (!m.kepakaran) { tolak('Topik/kepakaran skripsi tidak dikenali'); continue; }
-    if (!s || !r) { tolak('Sesi atau ruangan tidak ditemukan'); continue; }
+    if (!slotUtuh || !r) {
+      tolak(butuhSesi > 1 ? `Sesi (${butuhSesi} sesi berturut-turut) atau ruangan tidak ditemukan` : 'Sesi atau ruangan tidak ditemukan');
+      continue;
+    }
+    const sesiAwal = slotSesi[0];
+    const sesiAkhir = slotSesi[slotSesi.length - 1];
+    if (k.id_sesi_selesai !== undefined && Number(k.id_sesi_selesai) !== sesiAkhir.id_sesi) {
+      tolak(`Rentang sesi ${k.jenis_sidang} wajib ${butuhSesi} jam berturut-turut`);
+      continue;
+    }
     if (k.tanggal < hariIni || hari === 0 || hari === 6) { tolak('Tanggal sudah lewat atau bukan hari kerja'); continue; }
 
     const nPemb = JUMLAH_PEMBIMBING[k.jenis_sidang];
@@ -109,26 +126,34 @@ async function simpan({ jadwal: kiriman, userEmail = 'system', ip = '127.0.0.1' 
       tolak('Penguji tidak valid (dosen tidak dikenal, ganda, atau pembimbing mahasiswa ini)');
       continue;
     }
-    const halangan = k.dosen.filter((nip) => terhalang(data.halanganDosen, nip, k.tanggal, s.id_sesi));
+    const halangan = k.dosen.filter((nip) => slotSesi.some((ss) => terhalang(data.halanganDosen, nip, k.tanggal, ss.id_sesi)));
     if (halangan.length) { tolak(`Berhalangan pada slot ini: ${halangan.map((n) => dosenMap.get(n)?.nama || n).join(', ')}`); continue; }
-    if (!ruanganKosong(data.pemakaianRuangan, r.id_ruangan, k.tanggal, s)) { tolak(`Ruangan ${r.nama_ruangan} sedang dipakai pada slot ini`); continue; }
-    const kunciRuang = `${r.id_ruangan}|${k.tanggal}|${s.id_sesi}`;
-    if (pakaiRuang.has(kunciRuang)) { tolak(`Ruangan ${r.nama_ruangan} sudah terpakai pada slot ini`); continue; }
-    const sibuk = k.dosen.filter((nip) => pakaiDosen.has(`${nip}|${k.tanggal}|${s.id_sesi}`));
+    if (!slotSesi.every((ss) => ruanganKosong(data.pemakaianRuangan, r.id_ruangan, k.tanggal, ss))) {
+      tolak(`Ruangan ${r.nama_ruangan} sedang dipakai pada slot ini`);
+      continue;
+    }
+    if (slotSesi.some((ss) => pakaiRuang.has(`${r.id_ruangan}|${k.tanggal}|${ss.id_sesi}`))) {
+      tolak(`Ruangan ${r.nama_ruangan} sudah terpakai pada slot ini`);
+      continue;
+    }
+    const sibuk = k.dosen.filter((nip) => slotSesi.some((ss) => pakaiDosen.has(`${nip}|${k.tanggal}|${ss.id_sesi}`)));
     if (sibuk.length) { tolak(`Sudah menguji pada slot ini: ${sibuk.map((n) => dosenMap.get(n)?.nama || n).join(', ')}`); continue; }
 
-    pakaiRuang.add(kunciRuang);
-    k.dosen.forEach((nip) => pakaiDosen.add(`${nip}|${k.tanggal}|${s.id_sesi}`));
+    slotSesi.forEach((ss) => {
+      pakaiRuang.add(`${r.id_ruangan}|${k.tanggal}|${ss.id_sesi}`);
+      k.dosen.forEach((nip) => pakaiDosen.add(`${nip}|${k.tanggal}|${ss.id_sesi}`));
+    });
     // Disusun ulang dari data server; nama/jam dari frontend tidak dipakai
     valid.push({
       nim: m.nim,
       nama: m.nama,
       jenis_sidang: m.jenis_sidang,
       tanggal: k.tanggal,
-      id_sesi: s.id_sesi,
-      nama_sesi: s.nama_sesi,
-      jam_mulai: s.jam_mulai,
-      jam_selesai: s.jam_selesai,
+      id_sesi: sesiAwal.id_sesi,
+      id_sesi_selesai: sesiAkhir.id_sesi,
+      nama_sesi: sesiAwal.id_sesi === sesiAkhir.id_sesi ? sesiAwal.nama_sesi : `${sesiAwal.nama_sesi} - ${sesiAkhir.nama_sesi}`,
+      jam_mulai: sesiAwal.jam_mulai,
+      jam_selesai: sesiAkhir.jam_selesai,
       id_ruangan: r.id_ruangan,
       nama_ruangan: r.nama_ruangan,
       pembimbing,
@@ -150,7 +175,9 @@ async function simpan({ jadwal: kiriman, userEmail = 'system', ip = '127.0.0.1' 
     total_disimpan: disimpan.length,
     total_ditolak: semuaDitolak.length,
     per_jenis: hitungPerJenis(disimpan),
-    disimpan: disimpan.map(({ nim, nama, jenis_sidang, tanggal, id_sesi, id_ruangan }) => ({ nim, nama, jenis_sidang, tanggal, id_sesi, id_ruangan })),
+    disimpan: disimpan.map(({ nim, nama, jenis_sidang, tanggal, id_sesi, id_sesi_selesai, id_ruangan }) => ({
+      nim, nama, jenis_sidang, tanggal, id_sesi, id_sesi_selesai, id_ruangan,
+    })),
     ditolak: semuaDitolak,
   };
 }

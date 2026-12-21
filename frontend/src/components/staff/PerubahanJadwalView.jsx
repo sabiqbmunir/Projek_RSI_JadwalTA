@@ -3,8 +3,18 @@ import { AlertTriangle, Check, CheckCircle2, RefreshCw, Undo2, X } from "lucide-
 import { perubahanJadwalApi } from "../../api/perubahanJadwal.js";
 import { authApi } from "../../api/auth.js";
 import { useSesiList } from "../../hooks/useSesiList.js";
-import { formatHari } from "../RekognisiShared.jsx";
 import { DosenJadwalView } from "./StaffViews.jsx";
+
+const formatHari = (tgl) =>
+  tgl
+    ? new Date(`${tgl}T00:00:00Z`).toLocaleDateString("id-ID", {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: "UTC",
+      })
+    : "-";
 
 export const PINDAH = "Pindah Jadwal";
 export const GANTI = "Ganti Penguji";
@@ -154,8 +164,28 @@ function PilihJenis({ value, onChange, disabled, labels }) {
   );
 }
 
-function PilihSlot({ form, set, sesiList, ruanganList = null }) {
+function PilihSlot({ form, set, sesiList, ruanganList = null, butuhDuaSesi = false }) {
   const bukanHariKerja = form.tanggal && !hariKerja(form.tanggal);
+  const opsiSesi = useMemo(() => {
+    if (!butuhDuaSesi) {
+      return sesiList.map((s) => ({
+        id_sesi: s.id_sesi,
+        label: `${s.nama_sesi} (${s.jam_mulai}-${s.jam_selesai})`,
+      }));
+    }
+    return sesiList
+      .slice(0, -1)
+      .map((s, idx) => {
+        const next = sesiList[idx + 1];
+        if (!next || next.jam_mulai !== s.jam_selesai || Number(next.id_sesi) !== Number(s.id_sesi) + 1) return null;
+        return {
+          id_sesi: s.id_sesi,
+          label: `${s.nama_sesi} - ${next.nama_sesi} (${s.jam_mulai}-${next.jam_selesai})`,
+        };
+      })
+      .filter(Boolean);
+  }, [sesiList, butuhDuaSesi]);
+
   return (
     <div className={`grid gap-3 ${ruanganList ? "grid-cols-3" : "grid-cols-2"}`}>
       <label className="block text-xs font-semibold text-slate-700">
@@ -164,12 +194,12 @@ function PilihSlot({ form, set, sesiList, ruanganList = null }) {
         {bukanHariKerja && <span className="mt-1 block text-[11px] font-semibold text-red-600">Pilih hari kerja (Senin-Jumat)</span>}
       </label>
       <label className="block text-xs font-semibold text-slate-700">
-        Sesi
+        {butuhDuaSesi ? "Sesi (2 Jam)" : "Sesi"}
         <select required value={form.id_sesi} onChange={set("id_sesi")} className={`${inputClass} mt-1.5`}>
           <option value="">Pilih sesi</option>
-          {sesiList.map((s) => (
+          {opsiSesi.map((s) => (
             <option key={s.id_sesi} value={s.id_sesi}>
-              {s.nama_sesi} ({s.jam_mulai}-{s.jam_selesai})
+              {s.label}
             </option>
           ))}
         </select>
@@ -252,7 +282,14 @@ function AjukanModal({ jadwal, nipSaya, onClose, onSaved, onNotify }) {
         {pembimbing && (
           <p className="text-[11px] text-slate-500">Anda pembimbing mahasiswa ini, jadi hanya bisa mengusulkan waktu lain.</p>
         )}
-        {form.jenis === PINDAH && <PilihSlot form={form} set={set} sesiList={sesiList} />}
+        {form.jenis === PINDAH && (
+          <PilihSlot
+            form={form}
+            set={set}
+            sesiList={sesiList}
+            butuhDuaSesi={jadwal.jenis_sidang === "Sidang TA" || jadwal.jenis_sidang === "SidangTA_Rekognisi"}
+          />
+        )}
         <label className="block text-xs font-semibold text-slate-700">
           Alasan
           <textarea
@@ -585,7 +622,13 @@ export function UbahJadwalModal({ jadwal, pengajuan = null, dosenList = [], onCl
         )}
 
         {form.jenis === PINDAH ? (
-          <PilihSlot form={form} set={set} sesiList={sesiList} ruanganList={ruanganList} />
+          <PilihSlot
+            form={form}
+            set={set}
+            sesiList={sesiList}
+            ruanganList={ruanganList}
+            butuhDuaSesi={jadwal.jenis_sidang === "Sidang TA" || jadwal.jenis_sidang === "SidangTA_Rekognisi"}
+          />
         ) : (
           <div className="grid grid-cols-2 gap-3">
             <label className="block text-xs font-semibold text-slate-700">

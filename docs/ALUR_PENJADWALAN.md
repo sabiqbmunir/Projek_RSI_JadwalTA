@@ -1,8 +1,7 @@
 # Alur & Relasi Tabel Penjadwalan Sidang TA
 
 Dokumen ini menjelaskan alur penjadwalan dan relasi tabel setelah migrasi
-`database/12_rapikan_penjadwalan.sql` (revisi dosen: "alur penjadwalan dan relasi
-tabelnya masih berantakan, tabel database belum sinkron").
+`database/12_rapikan_penjadwalan.sql` hingga `database/23_sidang_ta_rekognisi.sql`.
 
 ## 1. Apa yang diperbaiki
 
@@ -23,27 +22,27 @@ tabelnya masih berantakan, tabel database belum sinkron").
  Mahasiswa                  Admin Divisi TA                 Dosen
  ─────────                  ───────────────                 ─────
  1. Ajukan topik & 2 pembimbing ──► Pembimbing (status Disetujui)
- 2. Upload berkas pendaftaran + Turnitin (Sempro / Semhas / Sidang TA)
-                        3. Approve berkas
+ 2. Upload berkas pendaftaran + Turnitin (Sempro / Semhas / Sidang TA reguler),
+    ATAU upload bukti rekognisi tanpa Turnitin (SidangTA_Rekognisi) — mahasiswa hanya boleh memilih 1 jalur sidang akhir.
+                        3. Approve berkas (Semhas tidak dijadwalkan, tetap butuh approve & Lulus Semhas)
                            └─► Status_Sidang = "Sedang Mengikuti <tahap>"
-                                                            4. Isi jadwal kosong
-                                                               Jadwal_Kosong_Dosen
-                                                               + Jadwal_Kosong_Sesi(id_sesi)
-                        5. Sync ruangan dari Google Sheets
-                           └─► Jadwal_Kosong_Ruangan (hari + jam)
-                        6. Generate jadwal (tanggal mulai + jumlah hari kerja)
+                                                            4. Isi halangan dosen (Halangan_Dosen)
+                                                               bila berhalangan pada tanggal/sesi tertentu
+                        5. Sync / input pemakaian ruangan
+                           └─► Pemakaian_Ruangan (hari / rentang tanggal + jam)
+                        6. Generate jadwal (Sempro, Sidang TA, SidangTA_Rekognisi bersamaan)
                            untuk tiap hari kerja → tiap ruangan → tiap Sesi:
-                             - ruangan kosong pada jam sesi (pola mingguan) & belum terpakai
-                             - 2 pembimbing kosong pada id_sesi itu
-                             - 2 penguji dengan kepakaran sesuai topik & kosong
-                           └─► Jadwal (id_sesi) + Menguji (peran, urutan)
- 7. Lihat jadwal                                            7. Lihat jadwal & input nilai
+                             - Sempro: 1 sesi (1 jam), 1 pembimbing + 2 penguji = 3 dosen
+                             - Sidang TA & SidangTA_Rekognisi: 2 sesi berurutan (2 jam), 2 pembimbing + 2 penguji = 4 dosen
+                             - ruangan kosong pada jam sesi & belum terpakai (id_sesi..id_sesi_selesai)
+                           └─► Jadwal (id_sesi, id_sesi_selesai) + Menguji (peran, urutan)
+ 7. Lihat jadwal (Sempro, Sidang TA, SidangTA_Rekognisi)   7. Lihat jadwal, reschedule & input nilai
                         8. Tetapkan Lulus / Tidak Lulus
                            └─► Status_Sidang = "Lulus <tahap>" → tahap berikutnya terbuka
 ```
 
-Syarat tahap: Semhas dan Sidang TA hanya bisa diunggah & dijadwalkan setelah
-`Status_Sidang` Sempro = `Lulus Sidang Sempro`.
+Syarat tahap: Semhas dan Sidang TA (Reguler / Rekognisi) hanya bisa dijadwalkan / dilalui setelah
+`Status_Sidang` Sempro = `Lulus Sidang Sempro`, serta untuk Sidang TA / `SidangTA_Rekognisi` harus sudah berstatus `Lulus Semhas` dan berkas `Semhas` berstatus `approve`.
 
 ## 3. ERD tabel penjadwalan
 
@@ -74,7 +73,7 @@ erDiagram
     }
     Status_Sidang {
         varchar nim PK, FK
-        nvarchar jenis_sidang PK "Sempro | Semhas | Sidang TA"
+        nvarchar jenis_sidang PK "Sempro | Semhas | Sidang TA | SidangTA_Rekognisi"
         nvarchar status
         datetime2 tanggal_diperbarui
     }
@@ -82,9 +81,10 @@ erDiagram
         int id_jadwal PK
         varchar nim FK "UK(nim, jenis_sidang)"
         nvarchar jenis_sidang FK
-        int id_ruangan FK "UK(id_ruangan, tanggal, id_sesi)"
+        int id_ruangan FK
         date tanggal
         tinyint id_sesi FK
+        tinyint id_sesi_selesai FK
     }
     Menguji {
         int id_jadwal PK, FK
@@ -128,42 +128,16 @@ Rantai hapus (ON DELETE CASCADE): `Mahasiswa → Status_Sidang → Jadwal → Me
 
 View bantu: **`vw_Jadwal_Sidang`** (jadwal + nama mahasiswa + status tahap + jam sesi + ruangan).
 
-## 4. Jadwal rekognisi
+## 4. Sidang TA Rekognisi (Migrasi 23)
 
-Revisi dosen: rekognisi tidak memerlukan jam, sesi, atau ruangan. Cukup rentang hari, dosen yang
-ditugaskan, dan deadline (tabel `Jadwal_Rekognisi`, migrasi 14).
+Tabel `Rekognisi` dan `Jadwal_Rekognisi` telah dihapus dan digantikan oleh `Berkas_Pendaftaran_SidangTA_Rekognisi` serta `Dokumen_Pendaftaran_SidangTA_Rekognisi` (berstruktur sama dengan `Berkas_Pendaftaran_Sempro` dan `Dokumen_Pendaftaran_Sempro`).
 
-1. Mahasiswa mengunggah bukti rekognisi (syarat: lulus Sempro).
-2. Admin menugaskan satu dosen penilai, tanggal mulai, dan deadline di menu **Jadwal Rekognisi**.
-3. Dosen menilai di menu **Penilaian Rekognisi**: `Layak` atau `Tidak Layak` (catatan wajib bila
-   Tidak Layak). Penilaian dibuka pada tanggal mulai dan bisa diubah sampai admin memutuskan.
-4. Admin memutuskan. Approve baru bisa setelah dosen menilai, lalu `Status_Sidang` Sidang TA
-   menjadi `Lulus Sidang Akhir`. Reject bisa kapan saja.
+1. Mahasiswa memilih **hanya satu jalur sidang akhir**: `Sidang TA` reguler (mengunggah berkas pendaftaran + Turnitin) **atau** `SidangTA_Rekognisi` (mengunggah bukti rekognisi tanpa Turnitin).
+2. Di dashboard Admin TA -> **Berkas Mahasiswa**, berkas `SidangTA_Rekognisi` tampil pada tabel **File Berkas Pendaftaran** dengan kategori `SidangTA_Rekognisi` (tidak masuk ke **File Berkas Turnitin**).
+3. Ketika Admin TA menekan **Approve**, status berkas `SidangTA_Rekognisi` menjadi `'approve'` dan `Status_Sidang` tahap `SidangTA_Rekognisi` menjadi `'Sedang Mengikuti Sidang Akhir Rekognisi'`.
+4. **Generate Jadwal** menyusun `Sempro` (1 jam, 3 dosen), `Sidang TA` (2 jam, 4 dosen), dan `SidangTA_Rekognisi` (2 jam, 4 dosen) secara bersamaan menggunakan constraint yang sama (`Pembimbing`, `Dosen_Kepakaran`, `Halangan_Dosen`, `Pemakaian_Ruangan`, dan bebas bentrok). `Semhas` tidak dijadwalkan, tetapi berkas dan kelulusan `Semhas` tetap menjadi prasyarat kedua jalur sidang akhir.
 
-Bila deadline lewat, jadwal hanya ditandai **Terlambat**: dosen tetap bisa menilai dan admin bisa
-memperpanjang deadline. Jadwal yang sudah dinilai tidak bisa diubah atau dihapus admin.
-Mahasiswa melihat hasil dan catatan setelah admin memutuskan.
+## 5. Catatan Implementasi
 
-```mermaid
-erDiagram
-    Mahasiswa ||--o{ Rekognisi : "mengunggah"
-    Rekognisi ||--o| Jadwal_Rekognisi : "dijadwalkan"
-    Dosen ||--o{ Jadwal_Rekognisi : "menilai"
-    Jadwal_Rekognisi {
-        int id_jadwal_rekognisi PK
-        int id_rekognisi FK "UK"
-        varchar nip FK
-        date tanggal_mulai
-        date deadline
-        nvarchar hasil "Layak | Tidak Layak"
-        nvarchar catatan
-        datetime2 tanggal_dinilai
-        datetime2 tanggal_dibuat
-    }
-```
-
-## 5. Yang belum diubah (di luar penjadwalan)
-
-- `Nilai` / `Detail_Nilai` belum terhubung langsung ke `Jadwal`/`Menguji`. Penguji divalidasi
-  oleh trigger `trg_Detail_Nilai_ValidasiDosen`.
-- `Reschedule` sudah dirapikan di database, tetapi belum ada fitur reschedule di aplikasi.
+- Pengajuan `Reschedule` sudah mendukung perpindahan slot (1 sesi untuk `Sempro`, 2 sesi berurutan untuk `Sidang TA` & `SidangTA_Rekognisi`) serta penggantian dosen penguji.
+- Trigger `trg_Detail_Nilai_ValidasiDosen` memvalidasi penguji berdasarkan `Menguji` untuk `Sempro`/`Sidang TA`/`SidangTA_Rekognisi`, dan pembimbing untuk `Semhas`.

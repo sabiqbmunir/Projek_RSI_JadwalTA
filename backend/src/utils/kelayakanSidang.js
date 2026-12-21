@@ -14,30 +14,36 @@
  *                       Tidak Lulus ... (mahasiswa yang tidak lulus boleh sidang ulang)
  *   "belum ada"       = belum mengunggah berkas tahap itu sama sekali
  */
-const JENIS_SIDANG = Object.freeze(['Sempro', 'Semhas', 'Sidang TA']);
+const JENIS_SIDANG = Object.freeze(['Sempro', 'Sidang TA', 'SidangTA_Rekognisi']);
 
 const sudahLulus = (status) => String(status || '').trim().startsWith('Lulus ');
 
 /**
- * @param {'Sempro'|'Semhas'|'Sidang TA'} jenis
+ * Kelayakan penjadwalan otomatis (Semhas tidak dijadwalkan, tetapi berkas & status Lulus Semhas tetap menjadi syarat Sidang TA / SidangTA_Rekognisi).
+ * Mahasiswa hanya boleh mengambil satu jalur sidang akhir (Sidang TA reguler ATAU SidangTA_Rekognisi).
+ * @param {'Sempro'|'Sidang TA'|'SidangTA_Rekognisi'} jenis
  * @param {{status: Object<string,string>, berkas: Object<string,{ada:boolean, approve:boolean}>}} m
  */
 function layakDijadwalkan(jenis, { status, berkas }) {
   const s = (j) => sudahLulus(status[j]);
   const approve = (j) => Boolean(berkas[j]?.approve);
   const ada = (j) => Boolean(berkas[j]?.ada);
+  const adaSidangAkhir = ada('Sidang TA') || ada('SidangTA_Rekognisi');
+  const lulusSidangAkhir = s('Sidang TA') || s('SidangTA_Rekognisi');
 
   if (jenis === 'Sempro') {
-    return approve('Sempro') && !ada('Semhas') && !ada('Sidang TA')
-      && !s('Sempro') && !s('Semhas') && !s('Sidang TA');
-  }
-  if (jenis === 'Semhas') {
-    return approve('Sempro') && approve('Semhas') && !ada('Sidang TA')
-      && s('Sempro') && !s('Semhas') && !s('Sidang TA');
+    return approve('Sempro') && !ada('Semhas') && !adaSidangAkhir
+      && !s('Sempro') && !s('Semhas') && !lulusSidangAkhir;
   }
   if (jenis === 'Sidang TA') {
     return approve('Sempro') && approve('Semhas') && approve('Sidang TA')
-      && s('Sempro') && s('Semhas') && !s('Sidang TA');
+      && !ada('SidangTA_Rekognisi')
+      && s('Sempro') && s('Semhas') && !lulusSidangAkhir;
+  }
+  if (jenis === 'SidangTA_Rekognisi') {
+    return approve('Sempro') && approve('Semhas') && approve('SidangTA_Rekognisi')
+      && !ada('Sidang TA')
+      && s('Sempro') && s('Semhas') && !lulusSidangAkhir;
   }
   return false;
 }

@@ -2,7 +2,7 @@ const nilaiRepository = require('../repositories/nilai.repository');
 const authRepository = require('../repositories/auth.repository');
 const { normalizeRole } = require('../middlewares/rbac.middleware');
 
-const TAHAP_LABEL = { Sempro: 'Sempro', Semhas: 'Semhas', 'Sidang TA': 'Sidang Akhir' };
+const TAHAP_LABEL = { Sempro: 'Sempro', Semhas: 'Semhas', 'Sidang TA': 'Sidang Akhir', SidangTA_Rekognisi: 'Sidang Akhir Rekognisi' };
 
 class AppError extends Error {
     constructor(message, statusCode = 400, errorCode = null) {
@@ -25,9 +25,12 @@ class NilaiService {
             throw new AppError('Data mahasiswa tidak ditemukan', 404, 'ERR-DAT-01');
         }
         if (result.outcome === 'NOT_REGISTERED') {
+            const syaratBerkas = jenisSidang === 'SidangTA_Rekognisi'
+                ? 'Berkas bukti rekognisi harus di-approve terlebih dahulu.'
+                : 'Berkas pendaftaran dan Turnitin harus di-approve terlebih dahulu.';
             throw new AppError(
                 `${result.nama} belum terdaftar ${TAHAP_LABEL[jenisSidang] || jenisSidang} ` +
-                    `(status: "${result.previousStatus}"). Berkas pendaftaran dan Turnitin harus di-approve terlebih dahulu.`,
+                    `(status: "${result.previousStatus}"). ${syaratBerkas}`,
                 409,
                 'ERR-STATUS-NOT-ELIGIBLE'
             );
@@ -110,7 +113,9 @@ class NilaiService {
                 );
             case 'NOT_PENGUJI':
                 throw new AppError(
-                    `Anda tidak terdaftar sebagai penguji ${tahap} untuk ${result.nama} pada tabel jadwal.`,
+                    jenisSidang === 'Semhas'
+                        ? `Anda tidak terdaftar sebagai pembimbing yang disetujui untuk ${result.nama}.`
+                        : `Anda tidak terdaftar sebagai penguji ${tahap} untuk ${result.nama} pada tabel jadwal.`,
                     403,
                     'ERR-AUTH-03'
                 );

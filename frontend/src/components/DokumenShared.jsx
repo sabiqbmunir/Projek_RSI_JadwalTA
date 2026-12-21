@@ -72,7 +72,7 @@ export function useDocumentViewer(onNotify) {
   };
 
   const openPdfPreview = async (kind, doc) => {
-    const id = doc.id_dokumen ?? doc.id_rekognisi;
+    const id = doc.id_dokumen;
     setPreviewState((prev) => {
       if (prev.blobUrl) URL.revokeObjectURL(prev.blobUrl);
       return {
@@ -101,7 +101,7 @@ export function useDocumentViewer(onNotify) {
 
   const downloadDocument = async (kind, doc, sourceEl = null) => {
     const originRect = sourceEl?.getBoundingClientRect?.() || null;
-    const id = doc.id_dokumen ?? doc.id_rekognisi;
+    const id = doc.id_dokumen;
     const key = `${kind}-${doc.jenis_sidang || ""}-${id}`;
     if (downloadingKey === key) return;
     setDownloadingKey(key);
@@ -267,7 +267,7 @@ export function DokumenListTable({
               </tr>
             ) : (
               documents.map((doc) => {
-                const docId = doc.id_dokumen ?? doc.id_rekognisi;
+                const docId = doc.id_dokumen;
                 const docRowKey = `${kind}-${doc.jenis_sidang || ""}-${docId}`;
                 const extLower = String(doc.ekstensi_file || "").toLowerCase();
                 const isPdf = extLower === "pdf";

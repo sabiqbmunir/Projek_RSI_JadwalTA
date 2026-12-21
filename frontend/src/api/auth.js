@@ -270,7 +270,7 @@ export const authApi = {
         });
     },
 
-    /** "Hapus hasil generate": tanpa jenis = Sempro, Semhas, dan Sidang TA sekaligus. Data tetap di database. */
+    /** "Hapus hasil generate": tanpa jenis = Sempro, Sidang TA, dan SidangTA_Rekognisi sekaligus. Data tetap di database. */
     async arsipkanJadwal(jenis_sidang = null) {
         return await apiFetch('/jadwal/arsip', {
             method: 'POST',
@@ -316,45 +316,13 @@ export const authApi = {
         });
     },
 
-    async getDokumenRekognisiList({ nim = '' } = {}) {
-        const params = new URLSearchParams();
-        if (nim) params.set('nim', nim);
-        const qs = params.toString();
-        return await apiFetch(`/dokumen/rekognisi${qs ? `?${qs}` : ''}`, {
-            method: 'GET'
-        });
-    },
-
-    async uploadDokumenRekognisi({ file }) {
-        const formData = new FormData();
-        formData.append('file', file);
-        return await apiFetch('/dokumen/rekognisi', {
-            method: 'POST',
-            body: formData
-        });
-    },
-
-    async deleteDokumenRekognisi(idRekognisi) {
-        return await apiFetch(`/dokumen/rekognisi/${encodeURIComponent(idRekognisi)}`, {
-            method: 'DELETE'
-        });
-    },
-
-    async updateRekognisiStatus(idRekognisi, status) {
-        return await apiFetch(`/dokumen/rekognisi/${encodeURIComponent(idRekognisi)}/status`, {
-            method: 'PATCH',
-            body: JSON.stringify({ status })
-        });
-    },
-
     async fetchDokumenFileBlob(kind, id, mode = 'download', jenisSidang = '') {
-        const safeKind = kind === 'rekognisi' ? 'rekognisi' : 'pendaftaran';
         const params = new URLSearchParams();
         params.set('mode', mode);
-        if (safeKind === 'pendaftaran' && jenisSidang) {
+        if (jenisSidang) {
             params.set('jenis_sidang', jenisSidang);
         }
-        const url = `${API_BASE_URL}/dokumen/${safeKind}/${encodeURIComponent(id)}/file?${params.toString()}`;
+        const url = `${API_BASE_URL}/dokumen/pendaftaran/${encodeURIComponent(id)}/file?${params.toString()}`;
         const headers = {};
         const token = tokenStorage.getToken();
         if (token) {

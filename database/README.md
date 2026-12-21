@@ -7,7 +7,7 @@ Database: **`[Penjadwalan Tugas Akhir]`** (SQL Server).
 | File | Isi |
 |------|-----|
 | `00_skema_lengkap.sql` | Skema lengkap database terkini (tabel, kunci, index, trigger, view; tanpa data). Dihasilkan otomatis oleh `ekspor-skema.ps1` **dari database bersama**, karena di sana ada objek yang tidak tercatat di skrip mana pun (mis. trigger `trg_Detail_Nilai_ValidasiDosen`, view `vw_Rekap_Nilai`). Pakai ini untuk membuat database baru dari nol. *(Belum ada: dibuat setelah migrasi 12 dijalankan di DB bersama, lihat bawah.)* |
-| `04_` – `14_*.sql` | Riwayat migrasi bernomor. Jalankan berurutan pada database yang sudah ada. |
+| `04_` – `23_*.sql` | Riwayat migrasi bernomor. Jalankan berurutan pada database yang sudah ada. |
 | `ekspor-skema.ps1` | Mengekspor ulang `00_skema_lengkap.sql` dari database. |
 | `arsip/` | Skrip lama untuk database `PenjadwalanTA` (skema awal). **Tidak dipakai lagi.** |
 
@@ -16,7 +16,7 @@ Database: **`[Penjadwalan Tugas Akhir]`** (SQL Server).
 1. Jalankan `00_skema_lengkap.sql` (SSMS, atau `sqlcmd -S <server> -E -I -i 00_skema_lengkap.sql`).
 2. Isi data contoh (opsional): `07_seed_data_lengkap.sql`.
 
-Bila membangun ulang dari riwayat migrasi, urutannya **06 → 08 → 09 → 10 → 11 → 12 → 13 → 14**, lalu seed **07**
+Bila membangun ulang dari riwayat migrasi, urutannya **06 → 08 → 09 → 10 → 11 → 12 → 13 → 14 → 15 → 19 → 20 → 21 → 22 → 23**, lalu seed **07**
 (06–12 + 07 sudah diuji dari database kosong, 13 dan 14 diuji pada DB bersama dengan rollback, 14 sudah dipasang di sana; seed aman dijalankan ulang). Skrip 07 memakai skema terbaru
 (tabel `Sesi`, `Menguji.peran`, dll.), jadi dijalankan paling akhir. 09 perlu
 `QUOTED_IDENTIFIER ON` (`sqlcmd -I`).
@@ -47,5 +47,5 @@ $env:DB_PASSWORD = '<password>'; powershell -ExecutionPolicy Bypass -File databa
   - Jadwal kosong dosen berlabel jam, mis. `Sesi 2 (10:00-11:30)`, dicocokkan lewat jamnya, bukan nomor sesinya.
   - `sp_TambahJadwal` dan `sp_AjukanReschedule` kini menerima `@id_sesi`, bukan jam. `sp_AmbilJadwalKosong` dihapus.
   - Backup dulu: migrasi ini menghapus kolom dan tabel lama.
-- `Jadwal_Rekognisi` (migrasi 14) menyimpan dosen penilai, tanggal mulai, dan deadline rekognisi, tanpa jam dan ruangan. Migrasi ini tidak bergantung pada 12 dan 13. Sebelum dijalankan, menu Jadwal Rekognisi dan tombol Approve rekognisi menampilkan pesan bahwa migrasi 14 belum ada.
+- Migrasi 23 (`23_sidang_ta_rekognisi.sql`): menghapus tabel `Jadwal_Rekognisi` dan `Rekognisi`, menambahkan tabel `Berkas_Pendaftaran_SidangTA_Rekognisi` & `Dokumen_Pendaftaran_SidangTA_Rekognisi`, menambahkan kolom `Jadwal.id_sesi_selesai` (dukungan durasi 2 jam untuk `Sidang TA` dan `SidangTA_Rekognisi`), serta menyelaraskan constraint `SidangTA_Rekognisi`.
 - Alur & relasi tabel penjadwalan: lihat `docs/ALUR_PENJADWALAN.md`.

@@ -11,7 +11,6 @@ import { useSesiList } from "../../hooks/useSesiList.js";
 import GoogleSheetSyncPanel from "./GoogleSheetSyncPanel.jsx";
 import PemakaianRuanganView from "./PemakaianRuanganView.jsx";
 import KepakaranSkripsiView from "./KepakaranSkripsiView.jsx";
-import { AdminJadwalRekognisiView, DosenRekognisiView } from "./JadwalRekognisiView.jsx";
 import {
   AdminPerubahanJadwalView,
   BatalkanJadwalModal,
@@ -163,8 +162,8 @@ export default function StaffDashboard({
       case "profil":
         return <StaffProfil currentUser={currentUser} isRoleAdminTA={isRoleAdminTA} />;
       case "jadwal_sempro":
-      case "jadwal_semhas":
       case "jadwal_sidang_akhir":
+      case "jadwal_sidang_akhir_rekognisi":
         return (
           <AdminJadwalView
             activeMenu={activeMenu}
@@ -198,14 +197,6 @@ export default function StaffDashboard({
             }
           />
         );
-      case "jadwal_rekognisi":
-        return isRoleAdminTA ? (
-          <AdminJadwalRekognisiView dosenList={dosenList} onNotify={onNotify} />
-        ) : (
-          <StaffProfil currentUser={currentUser} isRoleAdminTA={isRoleAdminTA} />
-        );
-      case "penilaian_rekognisi":
-        return <DosenRekognisiView onNotify={onNotify} />;
       case "constraint_dosen":
         return isRoleAdminTA ? (
           <AdminConstraintDosenViewIntegrated
@@ -311,8 +302,8 @@ export default function StaffDashboard({
       onRefreshDosen();
     } else if (
       (menuId === "jadwal_sempro" ||
-        menuId === "jadwal_semhas" ||
         menuId === "jadwal_sidang_akhir" ||
+        menuId === "jadwal_sidang_akhir_rekognisi" ||
         menuId === "jadwal_ta_dosen") &&
       onRefreshJadwal
     ) {

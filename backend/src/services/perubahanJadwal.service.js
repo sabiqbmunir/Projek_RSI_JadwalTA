@@ -14,9 +14,10 @@
  *   Bila satu langkah gagal: ROLLBACK, jadwal lama tetap utuh.
  */
 const repo = require('../repositories/perubahanJadwal.repository');
+const sesiRepository = require('../repositories/sesi.repository');
 const authRepository = require('../repositories/auth.repository');
 const transaksi = require('../utils/transaksi');
-const { NAMA_HARI } = require('../utils/scheduler');
+const { NAMA_HARI, JUMLAH_SESI } = require('../utils/scheduler');
 const { isFinalStatus } = require('../utils/statusSidang');
 const { normalizeRole } = require('../middlewares/rbac.middleware');
 
@@ -69,15 +70,46 @@ function cekTanggalBaru(tanggal) {
   if (hari === 0 || hari === 6) throw galat('Sidang hanya bisa dijadwalkan pada hari kerja (Senin-Jumat)', 422, 'ERR-VAL-02');
 }
 
+async function resolveRentangSesi(jadwal, idSesiAwal, idSesiSelesaiTetap = null) {
+  const awal = Number(idSesiAwal);
+  if (idSesiSelesaiTetap) {
+    return { idSesi: awal, idSesiSelesai: Number(idSesiSelesaiTetap) };
+  }
+  const butuhSesi = JUMLAH_SESI[jadwal.jenis_sidang] || 1;
+  if (butuhSesi <= 1) return { idSesi: awal, idSesiSelesai: awal };
+
+  const sesiList = await sesiRepository.getSesiList();
+  const idx = sesiList.findIndex((s) => Number(s.id_sesi) === awal);
+  if (idx < 0) throw galat('Sesi tidak ditemukan', 404, 'ERR-DAT-01');
+  if (idx + butuhSesi > sesiList.length) {
+    throw galat(`${jadwal.jenis_sidang} berdurasi ${butuhSesi} jam (${butuhSesi} sesi berturut-turut) dan tidak dapat dimulai pada sesi terakhir`, 422, 'ERR-VAL-02');
+  }
+  const slot = sesiList.slice(idx, idx + butuhSesi);
+  for (let k = 1; k < slot.length; k++) {
+    if (slot[k].mulai !== slot[k - 1].selesai || Number(slot[k].id_sesi) !== Number(slot[k - 1].id_sesi) + 1) {
+      throw galat(`${jadwal.jenis_sidang} memerlukan ${butuhSesi} sesi berturut-turut tanpa jeda`, 422, 'ERR-VAL-02');
+    }
+  }
+  return { idSesi: awal, idSesiSelesai: Number(slot[slot.length - 1].id_sesi) };
+}
+
 /**
  * Memeriksa slot baru untuk sebuah jadwal.
  * bentrok    -> perubahan ditolak
  * peringatan -> perubahan boleh, admin diberi tahu
  */
-async function periksaSlot(tx, jadwal, { tanggal, idSesi, idRuangan, dosen }) {
+async function periksaSlot(tx, jadwal, { tanggal, idSesi, idSesiSelesai = null, idRuangan, dosen }) {
   const hari = namaHari(tanggal);
+  const rentang = await resolveRentangSesi(jadwal, idSesi, idSesiSelesai);
   const s = await repo.dataSlot(tx, {
-    idJadwal: jadwal.id_jadwal, nim: jadwal.nim, tanggal, idSesi, idRuangan, hari, nip: dosen.map((d) => d.nip),
+    idJadwal: jadwal.id_jadwal,
+    nim: jadwal.nim,
+    tanggal,
+    idSesi: rentang.idSesi,
+    idSesiSelesai: rentang.idSesiSelesai,
+    idRuangan,
+    hari,
+    nip: dosen.map((d) => d.nip),
   });
   if (!s.nama_sesi) throw galat('Sesi tidak ditemukan', 404, 'ERR-DAT-01');
   if (!s.nama_ruangan) throw galat('Ruangan tidak ditemukan', 404, 'ERR-DAT-01');
@@ -104,7 +136,21 @@ async function periksaSlot(tx, jadwal, { tanggal, idSesi, idRuangan, dosen }) {
   bentrok.push(...pesanDosen.values());
   const peringatan = [];
 
-  return { bentrok, peringatan, pesanDosen, slot: { tanggal, id_sesi: idSesi, id_ruangan: idRuangan, nama_sesi: s.nama_sesi, jam_mulai: s.jam_mulai, jam_selesai: s.jam_selesai, nama_ruangan: s.nama_ruangan } };
+  return {
+    bentrok,
+    peringatan,
+    pesanDosen,
+    slot: {
+      tanggal,
+      id_sesi: rentang.idSesi,
+      id_sesi_selesai: rentang.idSesiSelesai,
+      id_ruangan: idRuangan,
+      nama_sesi: s.nama_sesi,
+      jam_mulai: s.jam_mulai,
+      jam_selesai: s.jam_selesai,
+      nama_ruangan: s.nama_ruangan,
+    },
+  };
 }
 
 /** Pemeriksaan dosen pengganti: belum ada di jadwal dan tidak menguji di tempat lain pada slot yang sama. */
@@ -121,7 +167,11 @@ async function periksaPengganti(tx, jadwal, { nipLama, nipBaru }) {
   if (!baru) throw galat('Dosen pengganti tidak ditemukan', 404, 'ERR-DAT-01');
 
   const cek = await periksaSlot(tx, jadwal, {
-    tanggal: jadwal.tanggal, idSesi: jadwal.id_sesi, idRuangan: jadwal.id_ruangan, dosen: [baru],
+    tanggal: jadwal.tanggal,
+    idSesi: jadwal.id_sesi,
+    idSesiSelesai: jadwal.id_sesi_selesai || jadwal.id_sesi,
+    idRuangan: jadwal.id_ruangan,
+    dosen: [baru],
   });
   // Slot tidak berubah: hanya bentrok milik dosen pengganti yang relevan
   return {
@@ -139,7 +189,10 @@ async function periksaPengganti(tx, jadwal, { nipLama, nipBaru }) {
 async function terapkan(tx, jadwal, perubahan) {
   const penerima = [{ role: 'mahasiswa', id: jadwal.nim }, ...jadwal.dosen.map((d) => ({ role: 'dosen', id: d.nip }))];
   const sebelum = {
-    tanggal: jadwal.tanggal, id_sesi: jadwal.id_sesi, id_ruangan: jadwal.id_ruangan,
+    tanggal: jadwal.tanggal,
+    id_sesi: jadwal.id_sesi,
+    id_sesi_selesai: jadwal.id_sesi_selesai || jadwal.id_sesi,
+    id_ruangan: jadwal.id_ruangan,
     dosen: jadwal.dosen.map(({ nip, peran, urutan }) => ({ nip, peran, urutan })),
   };
 
@@ -155,19 +208,30 @@ async function terapkan(tx, jadwal, perubahan) {
     if (cek.bentrok.length) throw galat(`Jadwal tidak bisa dipindah. ${cek.bentrok.join('. ')}.`, 409, 'ERR-JDW-02');
 
     try {
-      if (!(await repo.pindahkanJadwal(tx, { idJadwal: jadwal.id_jadwal, tanggal: perubahan.tanggal, idSesi: perubahan.id_sesi, idRuangan }))) {
+      if (!(await repo.pindahkanJadwal(tx, {
+        idJadwal: jadwal.id_jadwal,
+        tanggal: perubahan.tanggal,
+        idSesi: cek.slot.id_sesi,
+        idSesiSelesai: cek.slot.id_sesi_selesai,
+        idRuangan,
+      }))) {
         throw BERUBAH();
       }
     } catch (err) {
-      // Jaring terakhir: UQ_Jadwal_ruangan_slot di database
-      if (err.number === 2627 || err.number === 2601) {
+      // Jaring terakhir: UQ_Jadwal_ruangan_slot / trg_Jadwal_CekBentrokSlot di database
+      if (err.number === 2627 || err.number === 2601 || err.number === 50003) {
         throw galat('Ruangan sudah dipakai sidang lain pada tanggal dan sesi tersebut', 409, 'ERR-JDW-02');
       }
       throw err;
     }
     return {
       sebelum,
-      sesudah: { tanggal: perubahan.tanggal, id_sesi: perubahan.id_sesi, id_ruangan: idRuangan },
+      sesudah: {
+        tanggal: perubahan.tanggal,
+        id_sesi: cek.slot.id_sesi,
+        id_sesi_selesai: cek.slot.id_sesi_selesai,
+        id_ruangan: idRuangan,
+      },
       peringatan: cek.peringatan,
       ringkasan: `dipindahkan dari ${labelSlot(jadwal)} ke ${labelSlot(cek.slot)}`,
       penerima,
@@ -232,6 +296,7 @@ async function ajukan(actor, data, ip) {
   }
   if (data.jenis === JENIS.PINDAH) {
     cekTanggalBaru(data.tanggal);
+    await resolveRentangSesi(jadwal, data.id_sesi);
     if (data.tanggal === jadwal.tanggal && data.id_sesi === jadwal.id_sesi) {
       throw galat('Tanggal dan sesi usulan sama dengan jadwal sekarang', 422, 'ERR-VAL-02');
     }
@@ -372,6 +437,7 @@ async function batalkanJadwal(actor, idJadwal, { alasan }, ip) {
       email: emailDari(actor), aksi: 'JADWAL_DIBATALKAN', ip, idJadwal: jadwal.id_jadwal,
       lama: {
         nim: jadwal.nim, jenis_sidang: jadwal.jenis_sidang, tanggal: jadwal.tanggal, id_sesi: jadwal.id_sesi,
+        id_sesi_selesai: jadwal.id_sesi_selesai || jadwal.id_sesi,
         id_ruangan: jadwal.id_ruangan, dosen: jadwal.dosen.map(({ nip, peran, urutan }) => ({ nip, peran, urutan })),
         pengajuan: riwayat.map(({ id_reschedule, nip, jenis, status, alasan, tanggal_usulan, id_sesi_usulan }) =>
           ({ id_reschedule, nip, jenis, status, alasan, tanggal_usulan, id_sesi_usulan })),

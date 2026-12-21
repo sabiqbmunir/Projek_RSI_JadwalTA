@@ -1,7 +1,8 @@
-const JENIS_SIDANG_VALID = Object.freeze(['Sempro', 'Semhas', 'Sidang TA']);
+const JENIS_SIDANG_VALID = Object.freeze(['Sempro', 'Semhas', 'Sidang TA', 'SidangTA_Rekognisi']);
 
 /**
- * Menormalkan varian input jenis_sidang ke nilai baku sistem: 'Sempro', 'Semhas', atau 'Sidang TA'.
+ * Menormalkan varian input jenis_sidang ke nilai baku sistem:
+ * 'Sempro', 'Semhas', 'Sidang TA', atau 'SidangTA_Rekognisi'.
  */
 function normalizeJenisSidang(value) {
     if (value === undefined || value === null || String(value).trim() === '') {
@@ -16,6 +17,15 @@ function normalizeJenisSidang(value) {
     }
     if (compact === 'semhas' || compact === 'seminarhasil') {
         return 'Semhas';
+    }
+    if (
+        compact === 'sidangtarekognisi' ||
+        compact === 'sidangakhirrekognisi' ||
+        compact === 'sidangrekognisi' ||
+        compact === 'tarekognisi' ||
+        compact === 'rekognisi'
+    ) {
+        return 'SidangTA_Rekognisi';
     }
     if (
         compact === 'sidangta' ||
@@ -45,11 +55,16 @@ const PENDAFTARAN_TABLE_MAP = Object.freeze({
         jenisSidang: 'Sidang TA',
         berkasTable: 'dbo.Berkas_Pendaftaran_SidangTA',
         dokumenTable: 'dbo.Dokumen_Pendaftaran_SidangTA'
+    }),
+    SidangTA_Rekognisi: Object.freeze({
+        jenisSidang: 'SidangTA_Rekognisi',
+        berkasTable: 'dbo.Berkas_Pendaftaran_SidangTA_Rekognisi',
+        dokumenTable: 'dbo.Dokumen_Pendaftaran_SidangTA_Rekognisi'
     })
 });
 
 /**
- * Memetakan jenis_sidang ke pasangan tabel berkas & dokumen baru melalui whitelist ketat.
+ * Memetakan jenis_sidang ke pasangan tabel berkas & dokumen melalui whitelist ketat.
  * Menolak nilai tidak dikenal agar tidak pernah menyusun nama tabel dari input mentah.
  */
 function resolvePendaftaranTables(rawJenisSidang) {
@@ -60,7 +75,7 @@ function resolvePendaftaranTables(rawJenisSidang) {
             : null;
 
     if (!mapped) {
-        const err = new Error('Jenis sidang wajib berupa Sempro, Semhas, atau Sidang TA.');
+        const err = new Error('Jenis sidang wajib berupa Sempro, Semhas, Sidang TA, atau SidangTA_Rekognisi.');
         err.statusCode = 400;
         err.errorCode = 'ERR-VAL-02';
         err.isOperational = true;

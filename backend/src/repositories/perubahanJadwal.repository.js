@@ -36,8 +36,11 @@ async function ambilJadwal(tx, idJadwal, { kunci = false } = {}) {
   const sql = getSql();
   const res = await (await permintaan(tx)).input('id', sql.Int, idJadwal).query(`
     SELECT j.id_jadwal, j.nim, m.nama AS nama_mahasiswa, j.jenis_sidang,
-           CONVERT(CHAR(10), j.tanggal, 23) AS tanggal, j.id_sesi, s.nama_sesi,
-           CONVERT(CHAR(5), s.jam_mulai, 108) AS jam_mulai, CONVERT(CHAR(5), s.jam_selesai, 108) AS jam_selesai,
+           CONVERT(CHAR(10), j.tanggal, 23) AS tanggal, j.id_sesi,
+           ISNULL(j.id_sesi_selesai, j.id_sesi) AS id_sesi_selesai,
+           CASE WHEN ISNULL(j.id_sesi_selesai, j.id_sesi) = j.id_sesi THEN s.nama_sesi
+                ELSE CONCAT(s.nama_sesi, N' - ', s2.nama_sesi) END AS nama_sesi,
+           CONVERT(CHAR(5), s.jam_mulai, 108) AS jam_mulai, CONVERT(CHAR(5), s2.jam_selesai, 108) AS jam_selesai,
            j.id_ruangan, r.nama_ruangan, ss.[status] AS status_tahap,
            CASE WHEN EXISTS (
                SELECT 1 FROM dbo.Nilai n JOIN dbo.Detail_Nilai dn ON dn.id_nilai = n.id_nilai
@@ -47,6 +50,7 @@ async function ambilJadwal(tx, idJadwal, { kunci = false } = {}) {
     FROM dbo.Jadwal j ${kunci ? 'WITH (UPDLOCK, HOLDLOCK)' : ''}
     JOIN dbo.Mahasiswa m ON m.nim = j.nim
     JOIN dbo.Sesi s ON s.id_sesi = j.id_sesi
+    JOIN dbo.Sesi s2 ON s2.id_sesi = ISNULL(j.id_sesi_selesai, j.id_sesi)
     JOIN dbo.Ruangan r ON r.id_ruangan = j.id_ruangan
     LEFT JOIN dbo.Status_Sidang ss ON ss.nim = j.nim AND ss.jenis_sidang = j.jenis_sidang
     WHERE j.id_jadwal = @id AND j.diarsipkan = 0;
@@ -66,13 +70,15 @@ async function ambilJadwal(tx, idJadwal, { kunci = false } = {}) {
  * Data untuk memeriksa slot (tanggal, sesi, ruangan) bagi sebuah jadwal.
  * Jadwal itu sendiri dikecualikan, sehingga slot lamanya tidak dihitung bentrok.
  */
-async function dataSlot(tx, { idJadwal, nim, tanggal, idSesi, idRuangan, hari, nip = [] }) {
+async function dataSlot(tx, { idJadwal, nim, tanggal, idSesi, idSesiSelesai = null, idRuangan, hari, nip = [] }) {
   const sql = getSql();
+  const sesiAkhir = idSesiSelesai || idSesi;
   const req = (await permintaan(tx))
     .input('id', sql.Int, idJadwal)
     .input('nim', sql.VarChar(15), nim)
     .input('tgl', sql.VarChar(10), tanggal)
     .input('sesi', sql.TinyInt, idSesi)
+    .input('sesi_akhir', sql.TinyInt, sesiAkhir)
     .input('ruang', sql.Int, idRuangan)
     .input('hari', sql.NVarChar(10), hari);
   const daftarNip = nip.map((n, i) => {
@@ -84,44 +90,53 @@ async function dataSlot(tx, { idJadwal, nim, tanggal, idSesi, idRuangan, hari, n
   const res = await req.query(`
     SELECT
       (SELECT nama_ruangan FROM dbo.Ruangan WHERE id_ruangan = @ruang) AS nama_ruangan,
-      (SELECT nama_sesi FROM dbo.Sesi WHERE id_sesi = @sesi) AS nama_sesi,
+      CASE WHEN @sesi_akhir = @sesi
+           THEN (SELECT nama_sesi FROM dbo.Sesi WHERE id_sesi = @sesi)
+           ELSE CONCAT((SELECT nama_sesi FROM dbo.Sesi WHERE id_sesi = @sesi), N' - ',
+                       (SELECT nama_sesi FROM dbo.Sesi WHERE id_sesi = @sesi_akhir))
+      END AS nama_sesi,
       (SELECT CONVERT(CHAR(5), jam_mulai, 108) FROM dbo.Sesi WHERE id_sesi = @sesi) AS jam_mulai,
-      (SELECT CONVERT(CHAR(5), jam_selesai, 108) FROM dbo.Sesi WHERE id_sesi = @sesi) AS jam_selesai,
+      (SELECT CONVERT(CHAR(5), jam_selesai, 108) FROM dbo.Sesi WHERE id_sesi = @sesi_akhir) AS jam_selesai,
       (SELECT TOP 1 CONCAT(m.nama, N' (', j.jenis_sidang, N')')
          FROM dbo.Jadwal j WITH (UPDLOCK, HOLDLOCK)
          JOIN dbo.Mahasiswa m ON m.nim = j.nim
-        WHERE j.id_ruangan = @ruang AND j.tanggal = CAST(@tgl AS DATE) AND j.id_sesi = @sesi
+        WHERE j.id_ruangan = @ruang AND j.tanggal = CAST(@tgl AS DATE)
+          AND j.id_sesi <= @sesi_akhir AND ISNULL(j.id_sesi_selesai, j.id_sesi) >= @sesi
           AND j.id_jadwal <> @id AND j.diarsipkan = 0) AS ruangan_dipakai,
       (SELECT TOP 1 j.jenis_sidang FROM dbo.Jadwal j
-        WHERE j.nim = @nim AND j.tanggal = CAST(@tgl AS DATE) AND j.id_sesi = @sesi
+        WHERE j.nim = @nim AND j.tanggal = CAST(@tgl AS DATE)
+          AND j.id_sesi <= @sesi_akhir AND ISNULL(j.id_sesi_selesai, j.id_sesi) >= @sesi
           AND j.id_jadwal <> @id AND j.diarsipkan = 0) AS mahasiswa_bentrok;
 
     SELECT DISTINCT mg.nip, d.nama
     FROM dbo.Jadwal j
     JOIN dbo.Menguji mg ON mg.id_jadwal = j.id_jadwal
     JOIN dbo.Dosen d ON d.nip = mg.nip
-    WHERE j.tanggal = CAST(@tgl AS DATE) AND j.id_sesi = @sesi AND j.id_jadwal <> @id AND j.diarsipkan = 0
+    WHERE j.tanggal = CAST(@tgl AS DATE)
+      AND j.id_sesi <= @sesi_akhir AND ISNULL(j.id_sesi_selesai, j.id_sesi) >= @sesi
+      AND j.id_jadwal <> @id AND j.diarsipkan = 0
       AND mg.nip IN (${inNip});
 
-    -- Dosen yang berhalangan pada tanggal & sesi ini (Halangan_Dosen, migrasi 21)
+    -- Dosen yang berhalangan pada tanggal & rentang sesi ini (Halangan_Dosen, migrasi 21)
     SELECT h.nip, STRING_AGG(ISNULL(h.alasan, N''), N'; ') AS alasan
     FROM dbo.Halangan_Dosen h
     WHERE CAST(@tgl AS DATE) BETWEEN h.tanggal_mulai AND h.tanggal_akhir
       AND (h.seharian = 1 OR EXISTS (SELECT 1 FROM dbo.Halangan_Dosen_Sesi hs
-                                     WHERE hs.id_halangan = h.id_halangan AND hs.id_sesi = @sesi))
+                                     WHERE hs.id_halangan = h.id_halangan AND hs.id_sesi BETWEEN @sesi AND @sesi_akhir))
       AND h.nip IN (${inNip})
     GROUP BY h.nip;
 
-    -- Pemakaian ruangan yang beririsan dengan jam sesi pada tanggal ini (Pemakaian_Ruangan, migrasi 22)
+    -- Pemakaian ruangan yang beririsan dengan rentang jam sesi pada tanggal ini (Pemakaian_Ruangan, migrasi 22)
     SELECT TOP 1 ISNULL(p.keterangan, N'') AS keterangan,
            CONVERT(VARCHAR(5), p.jam_mulai, 108) AS jam_mulai, CONVERT(VARCHAR(5), p.jam_selesai, 108) AS jam_selesai
     FROM dbo.Pemakaian_Ruangan p
     JOIN dbo.Sesi s ON s.id_sesi = @sesi
+    JOIN dbo.Sesi s2 ON s2.id_sesi = @sesi_akhir
     WHERE p.id_ruangan = @ruang
       AND (p.hari IS NULL OR p.hari = @hari)
       AND (p.tanggal_mulai IS NULL OR p.tanggal_mulai <= CAST(@tgl AS DATE))
       AND (p.tanggal_akhir IS NULL OR p.tanggal_akhir >= CAST(@tgl AS DATE))
-      AND p.jam_mulai < s.jam_selesai AND p.jam_selesai > s.jam_mulai
+      AND p.jam_mulai < s2.jam_selesai AND p.jam_selesai > s.jam_mulai
     ORDER BY p.jam_mulai;
   `);
   const info = res.recordsets[0][0];
@@ -150,14 +165,15 @@ async function listRuangan() {
    Perubahan Jadwal / Menguji (selalu di dalam transaksi)
    ------------------------------------------------------------------ */
 
-async function pindahkanJadwal(tx, { idJadwal, tanggal, idSesi, idRuangan }) {
+async function pindahkanJadwal(tx, { idJadwal, tanggal, idSesi, idSesiSelesai = null, idRuangan }) {
   const sql = getSql();
   const res = await new sql.Request(tx)
     .input('id', sql.Int, idJadwal)
     .input('tgl', sql.VarChar(10), tanggal)
     .input('sesi', sql.TinyInt, idSesi)
+    .input('sesi_akhir', sql.TinyInt, idSesiSelesai || idSesi)
     .input('ruang', sql.Int, idRuangan)
-    .query(`UPDATE dbo.Jadwal SET tanggal = CAST(@tgl AS DATE), id_sesi = @sesi, id_ruangan = @ruang
+    .query(`UPDATE dbo.Jadwal SET tanggal = CAST(@tgl AS DATE), id_sesi = @sesi, id_sesi_selesai = @sesi_akhir, id_ruangan = @ruang
             WHERE id_jadwal = @id AND diarsipkan = 0`);
   return res.rowsAffected[0] > 0;
 }
@@ -228,24 +244,35 @@ const SELECT_PENGAJUAN = `
   SELECT r.id_reschedule, r.id_jadwal, r.jenis, r.[status], r.alasan,
          r.nip, dp.nama AS nama_pengaju,
          CONVERT(CHAR(10), r.tanggal, 23) AS tanggal_usulan, r.id_sesi AS id_sesi_usulan,
-         su.nama_sesi AS sesi_usulan,
-         CONVERT(CHAR(5), su.jam_mulai, 108) AS jam_mulai_usulan, CONVERT(CHAR(5), su.jam_selesai, 108) AS jam_selesai_usulan,
+         CASE WHEN j.jenis_sidang IN (N'Sidang TA', N'SidangTA_Rekognisi')
+                   AND su2.id_sesi IS NOT NULL AND su2.jam_mulai = su.jam_selesai
+              THEN CONCAT(su.nama_sesi, N' - ', su2.nama_sesi)
+              ELSE su.nama_sesi END AS sesi_usulan,
+         CONVERT(CHAR(5), su.jam_mulai, 108) AS jam_mulai_usulan,
+         CONVERT(CHAR(5), CASE WHEN j.jenis_sidang IN (N'Sidang TA', N'SidangTA_Rekognisi')
+                                    AND su2.id_sesi IS NOT NULL AND su2.jam_mulai = su.jam_selesai
+                               THEN su2.jam_selesai ELSE su.jam_selesai END, 108) AS jam_selesai_usulan,
          r.id_ruangan AS id_ruangan_usulan, ru.nama_ruangan AS ruangan_usulan,
          r.nip_pengganti, dg.nama AS nama_pengganti,
          CONVERT(CHAR(16), r.tanggal_pengajuan, 120) AS tanggal_pengajuan,
          r.catatan_admin, CONVERT(CHAR(16), r.tanggal_keputusan, 120) AS tanggal_keputusan,
          a.nama AS nama_admin,
          j.nim, m.nama AS nama_mahasiswa, j.jenis_sidang,
-         CONVERT(CHAR(10), j.tanggal, 23) AS tanggal_jadwal, j.id_sesi AS id_sesi_jadwal, sj.nama_sesi AS sesi_jadwal,
-         CONVERT(CHAR(5), sj.jam_mulai, 108) AS jam_mulai_jadwal, CONVERT(CHAR(5), sj.jam_selesai, 108) AS jam_selesai_jadwal,
+         CONVERT(CHAR(10), j.tanggal, 23) AS tanggal_jadwal, j.id_sesi AS id_sesi_jadwal,
+         ISNULL(j.id_sesi_selesai, j.id_sesi) AS id_sesi_selesai_jadwal,
+         CASE WHEN ISNULL(j.id_sesi_selesai, j.id_sesi) = j.id_sesi THEN sj.nama_sesi
+              ELSE CONCAT(sj.nama_sesi, N' - ', sj2.nama_sesi) END AS sesi_jadwal,
+         CONVERT(CHAR(5), sj.jam_mulai, 108) AS jam_mulai_jadwal, CONVERT(CHAR(5), sj2.jam_selesai, 108) AS jam_selesai_jadwal,
          j.id_ruangan AS id_ruangan_jadwal, rj.nama_ruangan AS ruangan_jadwal
   FROM dbo.Reschedule r
   JOIN dbo.Jadwal j ON j.id_jadwal = r.id_jadwal
   JOIN dbo.Mahasiswa m ON m.nim = j.nim
   JOIN dbo.Sesi sj ON sj.id_sesi = j.id_sesi
+  JOIN dbo.Sesi sj2 ON sj2.id_sesi = ISNULL(j.id_sesi_selesai, j.id_sesi)
   JOIN dbo.Ruangan rj ON rj.id_ruangan = j.id_ruangan
   JOIN dbo.Dosen dp ON dp.nip = r.nip
   LEFT JOIN dbo.Sesi su ON su.id_sesi = r.id_sesi
+  LEFT JOIN dbo.Sesi su2 ON su2.id_sesi = CASE WHEN j.jenis_sidang IN (N'Sidang TA', N'SidangTA_Rekognisi') THEN r.id_sesi + 1 ELSE NULL END
   LEFT JOIN dbo.Ruangan ru ON ru.id_ruangan = r.id_ruangan
   LEFT JOIN dbo.Dosen dg ON dg.nip = r.nip_pengganti
   LEFT JOIN dbo.Admin_Dosen_TA a ON a.id_admin = r.id_admin

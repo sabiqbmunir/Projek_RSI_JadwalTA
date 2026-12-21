@@ -4,8 +4,8 @@ import { authApi } from "../../api/auth.js";
 /**
  * Jendela "Generate Jadwal" (Admin TA).
  *
- * 1. Preview: backend menyusun jadwal Sempro, Semhas, dan Sidang TA sekaligus dari tanggal mulai
- *    (tidak disimpan). Preview bisa diulang; setiap kali disusun ulang dari data terbaru.
+ * 1. Preview: backend menyusun jadwal Sempro, Sidang TA, dan SidangTA_Rekognisi sekaligus dari tanggal mulai
+ *    (Semhas tidak dijadwalkan). Preview bisa diulang; setiap kali disusun ulang dari data terbaru.
  * 2. Generate & Simpan ke DB: jadwal hasil Preview yang sedang tampil dikirim ke backend,
  *    diperiksa ulang, lalu disimpan.
  */
@@ -13,13 +13,17 @@ import { authApi } from "../../api/auth.js";
 const inputClass =
   "w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-900 outline-none focus:border-brand-500 focus:ring-4 focus:ring-sky-500/10";
 
-const JENIS = ["Sempro", "Semhas", "Sidang TA"];
-const LABEL_JENIS = { Sempro: "Sempro", Semhas: "Semhas", "Sidang TA": "Sidang Akhir" };
-const SUSUNAN = { Sempro: "1 pembimbing + 2 penguji", Semhas: "1 pembimbing + 2 penguji", "Sidang TA": "2 pembimbing + 2 penguji" };
+const JENIS = ["Sempro", "Sidang TA", "SidangTA_Rekognisi"];
+const LABEL_JENIS = { Sempro: "Sempro", "Sidang TA": "Sidang Akhir", SidangTA_Rekognisi: "Sidang Akhir Rekognisi" };
+const SUSUNAN = {
+  Sempro: "1 pembimbing + 2 penguji (1 jam / 1 sesi)",
+  "Sidang TA": "2 pembimbing + 2 penguji (2 jam / 2 sesi)",
+  SidangTA_Rekognisi: "2 pembimbing + 2 penguji (2 jam / 2 sesi)",
+};
 const SYARAT = {
-  Sempro: "berkas Sempro approve, berkas Semhas & Sidang TA belum diunggah, belum lulus tahap mana pun",
-  Semhas: "berkas Sempro & Semhas approve, berkas Sidang TA belum diunggah, sudah lulus Sempro",
-  "Sidang TA": "berkas Sempro, Semhas & Sidang TA approve, sudah lulus Sempro & Semhas",
+  Sempro: "berkas Sempro approve, berkas Semhas & Sidang Akhir belum diunggah, belum lulus tahap mana pun",
+  "Sidang TA": "berkas Sempro, Semhas & Sidang TA approve, belum daftar jalur Rekognisi, sudah lulus Sempro & Semhas",
+  SidangTA_Rekognisi: "berkas Sempro, Semhas & SidangTA_Rekognisi approve, belum daftar Sidang TA reguler, sudah lulus Sempro & Semhas",
 };
 
 const hariIniWib = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
@@ -82,6 +86,7 @@ export default function GenerateJadwalModal({ open, onClose, onNotify, onTersimp
           jenis_sidang: j.jenis_sidang,
           tanggal: j.tanggal,
           id_sesi: j.id_sesi,
+          id_sesi_selesai: j.id_sesi_selesai,
           id_ruangan: j.id_ruangan,
           dosen: j.dosen,
         }))
@@ -109,9 +114,10 @@ export default function GenerateJadwalModal({ open, onClose, onNotify, onTersimp
       <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
         <h3 className="mb-1 text-base font-bold text-slate-900">Generate Jadwal</h3>
         <p className="mb-4 text-xs text-slate-500">
-          Menyusun jadwal <b>Sempro, Semhas, dan Sidang Akhir</b> sekaligus. Penguji dipilih dari kepakaran yang sama
-          dengan topik (bila tidak ada yang kosong, bobot tertinggi berikutnya). Dosen yang berhalangan dan ruangan yang
-          sedang dipakai dilewati.
+          Menyusun jadwal <b>Sempro, Sidang Akhir, dan Sidang Akhir Rekognisi</b> sekaligus (Semhas tidak
+          dijadwalkan). Sidang Akhir dan Rekognisi berdurasi 2 jam (2 sesi berurutan). Penguji dipilih dari kepakaran
+          yang sama dengan topik (bila tidak ada yang kosong, bobot tertinggi berikutnya). Dosen yang berhalangan dan
+          ruangan yang sedang dipakai dilewati.
         </p>
 
         <div className="mb-4 grid gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-600 sm:grid-cols-3">

@@ -11,11 +11,10 @@ const {
     listPendaftaranQuerySchema,
     requiredJenisSidangQuerySchema,
     requireJenisSidangBodyOrQuery,
-    listRekognisiQuerySchema,
     updateBerkasStatusBodySchema
 } = require('../validators/dokumen.validator');
 
-// Dokumen Pendaftaran Mahasiswa
+// Dokumen Pendaftaran Mahasiswa (termasuk SidangTA_Rekognisi)
 router.get(
     '/pendaftaran',
     authenticateJWT,
@@ -58,47 +57,6 @@ router.patch(
     requireJenisSidangBodyOrQuery,
     validateRequest(updateBerkasStatusBodySchema),
     dokumenController.updateDokumenPendaftaranStatus
-);
-
-// Dokumen Rekognisi Mahasiswa
-router.get(
-    '/rekognisi',
-    authenticateJWT,
-    validateRequest(listRekognisiQuerySchema, 'query'),
-    dokumenController.listRekognisi
-);
-
-router.post(
-    '/rekognisi',
-    authenticateJWT,
-    requireRole('User'),
-    uploadSingleDocument,
-    dokumenController.uploadRekognisi
-);
-
-router.get(
-    '/rekognisi/:id/file',
-    authenticateJWT,
-    validateRequest(idParamSchema, 'params'),
-    dokumenController.downloadRekognisiFile
-);
-
-router.delete(
-    '/rekognisi/:id',
-    authenticateJWT,
-    requireRole(['User', 'SuperAdmin']),
-    validateRequest(idParamSchema, 'params'),
-    dokumenController.deleteRekognisi
-);
-
-// Update status Rekognisi (approve / reject) - khusus SuperAdmin
-router.patch(
-    '/rekognisi/:id/status',
-    authenticateJWT,
-    requireRole('SuperAdmin'),
-    validateRequest(idParamSchema, 'params'),
-    validateRequest(updateBerkasStatusBodySchema),
-    dokumenController.updateRekognisiStatus
 );
 
 module.exports = router;

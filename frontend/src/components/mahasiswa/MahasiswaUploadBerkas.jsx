@@ -267,6 +267,7 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
 
   const info = titles[type] || titles.semhas;
   const [documents, setDocuments] = useState([]);
+  const [conflictRekognisiDocs, setConflictRekognisiDocs] = useState([]);
   const [loadingDocs, setLoadingDocs] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
   const [reuploadModalOpen, setReuploadModalOpen] = useState(false);
@@ -280,18 +281,21 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
   const loadDocuments = useCallback(async () => {
     setLoadingDocs(true);
     try {
-      const res = await authApi.getDokumenPendaftaranList({
-        jenis_sidang: info.jenisSidang,
-      });
+      const requests = [authApi.getDokumenPendaftaranList({ jenis_sidang: info.jenisSidang })];
+      if (type === "sidang") {
+        requests.push(authApi.getDokumenPendaftaranList({ jenis_sidang: "SidangTA_Rekognisi" }));
+      }
+      const [res, rekRes] = await Promise.all(requests);
       if (Array.isArray(res?.data)) {
         setDocuments(res.data);
       }
+      setConflictRekognisiDocs(type === "sidang" && Array.isArray(rekRes?.data) ? rekRes.data : []);
     } catch (err) {
       if (onNotify) onNotify(err?.message || "Gagal memuat daftar dokumen.");
     } finally {
       setLoadingDocs(false);
     }
-  }, [info.jenisSidang, onNotify]);
+  }, [info.jenisSidang, type, onNotify]);
 
   useEffect(() => {
     loadDocuments();
@@ -388,7 +392,11 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
             Upload Berkas — {info.label}
           </h1>
           <p className="mt-1 text-xs text-slate-500">
-            Silakan unggah dokumen PDF, DOC, atau DOCX. File disimpan aman di folder server dan metadatanya tercatat di SQL Server.
+            {type === "semhas"
+              ? "Semhas tidak dijadwalkan secara khusus, namun berkas pendaftaran & Turnitin tetap wajib diunggah dan disetujui Admin TA sebagai syarat Sidang TA."
+              : type === "sidang"
+              ? "Unggah berkas pendaftaran & Turnitin Sidang TA reguler (maks 1 jalur sidang akhir: reguler ATAU rekognisi). File disimpan di folder server."
+              : "Silakan unggah dokumen PDF, DOC, atau DOCX. File disimpan aman di folder server dan metadatanya tercatat di SQL Server."}
           </p>
         </div>
         <button
@@ -400,6 +408,20 @@ export default function MahasiswaUploadBerkas({ type = "semhas", onNotify }) {
           <span>Segarkan</span>
         </button>
       </div>
+
+      {type === "sidang" && conflictRekognisiDocs.length > 0 && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3.5 text-xs font-medium text-amber-900"
+        >
+          <AlertCircle size={16} className="mt-0.5 shrink-0 text-amber-600" />
+          <span>
+            Anda sudah mengunggah berkas jalur <strong>Sidang TA Rekognisi</strong>. Mahasiswa hanya dapat memilih{" "}
+            <strong>satu jalur sidang akhir</strong> (Reguler atau Rekognisi). Hapus berkas di menu{" "}
+            <em>Rekognisi Sidang TA</em> terlebih dahulu bila ingin mendaftar jalur Sidang TA Reguler.
+          </span>
+        </div>
+      )}
 
       {/* Grid: 2 Upload Cards on the left + 1 Template Card on the right (hanya untuk Sempro) */}
       <div className="grid items-start gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,460px)_minmax(0,1fr)]">

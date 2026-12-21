@@ -2,7 +2,6 @@ import { useState } from "react";
 import {
   User,
   CalendarDays,
-  CalendarClock,
   Users,
   Award,
   ClipboardList,
@@ -17,8 +16,8 @@ import { SidebarShell, SidebarSection, SidebarItem, SidebarGroup } from "../Side
 
 const JADWAL_SUBMENU = [
   { id: "jadwal_sempro", label: "Jadwal Sempro" },
-  { id: "jadwal_semhas", label: "Jadwal Semhas" },
   { id: "jadwal_sidang_akhir", label: "Jadwal Sidang Akhir" },
+  { id: "jadwal_sidang_akhir_rekognisi", label: "Jadwal Sidang Akhir Rekognisi" },
 ];
 
 /**
@@ -49,7 +48,6 @@ export default function StaffSidebar({ isRoleAdminTA, isRoleDosen, activeMenu, o
             onSelect={onSelect}
           />
           {item("perubahan_jadwal", "Perubahan Jadwal", CalendarSync)}
-          {item("jadwal_rekognisi", "Jadwal Rekognisi", CalendarClock)}
           {item("constraint_dosen", "Constraint Jadwal Dosen", SlidersHorizontal)}
           {item("sync_google_sheets", "Jadwal Ruangan", Building2)}
 
@@ -68,7 +66,6 @@ export default function StaffSidebar({ isRoleAdminTA, isRoleDosen, activeMenu, o
         <>
           <SidebarSection label="Bimbingan" />
           {item("jadwal_ta_dosen", "Jadwal TA", CalendarDays)}
-          {item("penilaian_rekognisi", "Penilaian Rekognisi", CalendarClock)}
           {item("mahasiswa_bimbingan", "Mahasiswa Bimbingan", Users)}
           {item("kepakaran_skripsi", "Kepakaran Skripsi", ClipboardList)}
           {item("input_nilai", "Input Nilai", Award)}

@@ -1,10 +1,9 @@
 const fs = require('fs');
 const dokumenRepository = require('../repositories/dokumen.repository');
 const authRepository = require('../repositories/auth.repository');
-const jadwalRekognisiService = require('./jadwalRekognisi.service');
 const { UPLOAD_CATEGORIES } = require('../config/upload');
 const { normalizeRole } = require('../middlewares/rbac.middleware');
-const { STATUS_SIDANG } = require('../utils/statusSidang');
+const { normalizeJenisSidang } = require('../utils/berkasTables');
 const {
     saveUploadedFile,
     resolveSafeStoredPath,
@@ -79,9 +78,14 @@ class DokumenService {
             throw new AppError('Hanya akun mahasiswa dengan NIM valid yang dapat mengunggah dokumen', 403, 'ERR-AUTH-03');
         }
 
+        const canonicalJenis = normalizeJenisSidang(jenisSidang);
+        if (canonicalJenis === 'SidangTA_Rekognisi' && String(jenisDokumen || '').toLowerCase().includes('turnitin')) {
+            throw new AppError('SidangTA_Rekognisi tidak memerlukan berkas Turnitin.', 422, 'ERR-VAL-02');
+        }
+
         // Tidak ada syarat tahap untuk mengunggah berkas pendaftaran (revisi dosen): mahasiswa bebas
-        // mengunggah berkas Sempro, Semhas, dan Sidang TA. Kelayakan dicek saat Generate Jadwal
-        // (lihat jadwal.repository.js ambilData) dari status berkas dan Status_Sidang.
+        // mengunggah berkas Sempro, Semhas, Sidang TA, dan SidangTA_Rekognisi (kecuali reguler vs rekognisi saling eksklusif).
+        // Kelayakan jadwal dicek saat Generate Jadwal dari status berkas dan Status_Sidang.
 
         const saved = await saveUploadedFile({
             file,
@@ -91,7 +95,7 @@ class DokumenService {
         try {
             const dbResult = await dokumenRepository.createDokumenPendaftaran({
                 nim: actor.nim,
-                jenisSidang,
+                jenisSidang: canonicalJenis || jenisSidang,
                 jenisDokumen,
                 namaFile: saved.namaFile,
                 lokasiFile: saved.lokasiFile,
@@ -102,6 +106,16 @@ class DokumenService {
             if (dbResult.outcome === 'MAHASISWA_NOT_FOUND') {
                 await deleteStoredFileIfExists(saved.lokasiFile).catch(() => {});
                 throw new AppError('Data mahasiswa tidak ditemukan di database', 404, 'ERR-DAT-01');
+            }
+
+            if (dbResult.outcome === 'CONFLICT_TRACK') {
+                await deleteStoredFileIfExists(saved.lokasiFile).catch(() => {});
+                const jalurAktif = dbResult.activeTrack === 'SidangTA_Rekognisi' ? 'Sidang Akhir Rekognisi' : 'Sidang TA Reguler';
+                throw new AppError(
+                    `Anda sudah memilih jalur ${jalurAktif}. Mahasiswa hanya boleh memilih satu jalur Sidang Akhir (Reguler atau Rekognisi). Hapus berkas jalur tersebut terlebih dahulu jika ingin berpindah jalur.`,
+                    409,
+                    'ERR-TRACK-CONFLICT'
+                );
             }
 
             if (dbResult.outcome === 'DUPLICATE_DOCUMENT_TYPE') {
@@ -147,76 +161,6 @@ class DokumenService {
         }
     }
 
-    /**
-     * Upload file rekognisi mahasiswa ke uploads/dokumen_rekognisi/ dan catat ke Rekognisi.
-     * 
-     * Validasi:
-     * - Mahasiswa harus sudah lulus Sempro
-     */
-    async uploadRekognisi({ actor, file, ip = '127.0.0.1' }) {
-        if (!actor?.nim) {
-            throw new AppError('Hanya akun mahasiswa dengan NIM valid yang dapat mengunggah bukti rekognisi', 403, 'ERR-AUTH-03');
-        }
-
-        // Validasi status mahasiswa: harus sudah lulus Sempro
-        const statusSempro = await dokumenRepository.getStatusMahasiswa({
-            nim: actor.nim,
-            jenisSidang: 'Sempro'
-        });
-
-        if (!statusSempro || !statusSempro.status) {
-            throw new AppError(
-                'Berkas tidak terupload karena status Anda tidak memenuhi syarat. Anda belum terdaftar di Status Sidang Sempro.',
-                403,
-                'ERR-STATUS-NOT-ELIGIBLE'
-            );
-        }
-
-        // Mahasiswa harus sudah LULUS Sempro untuk upload Rekognisi
-        // (bug lama: "Tidak Lulus Sidang Sempro" juga mengandung kata "lulus").
-        if (String(statusSempro.status || '').trim() !== STATUS_SIDANG.LULUS_SEMPRO) {
-            throw new AppError(
-                'Berkas tidak terupload karena status Anda tidak memenuhi syarat. Anda harus lulus Sidang Sempro terlebih dahulu sebelum dapat mengupload dokumen Rekognisi.',
-                403,
-                'ERR-STATUS-NOT-ELIGIBLE'
-            );
-        }
-
-        const saved = await saveUploadedFile({
-            file,
-            category: UPLOAD_CATEGORIES.REKOGNISI
-        });
-
-        try {
-            const dbResult = await dokumenRepository.createRekognisi({
-                nim: actor.nim,
-                namaFile: saved.namaFile,
-                lokasiFile: saved.lokasiFile,
-                ekstensiFile: saved.ext,
-                ukuranFile: saved.ukuranFile
-            });
-
-            if (dbResult.outcome === 'MAHASISWA_NOT_FOUND') {
-                await deleteStoredFileIfExists(saved.lokasiFile).catch(() => {});
-                throw new AppError('Data mahasiswa tidak ditemukan di database', 404, 'ERR-DAT-01');
-            }
-
-            await authRepository.logAudit(actor.email || actor.nim, 'DOKUMEN_REKOGNISI_UPLOADED', ip, {
-                id_rekognisi: dbResult.record.id_rekognisi,
-                nim: actor.nim,
-                nama_file: saved.namaFile,
-                lokasi_file: saved.lokasiFile,
-                ukuran_file: saved.ukuranFile
-            });
-
-            return serializeDocumentRecord(dbResult.record);
-        } catch (err) {
-            // Cegah orphan file bila transaksi database gagal
-            await deleteStoredFileIfExists(saved.lokasiFile).catch(() => {});
-            throw err;
-        }
-    }
-
     async listDokumenPendaftaran({ actor, filters = {} }) {
         const role = normalizeRole(actor?.role);
         const rows = await dokumenRepository.listDokumenPendaftaran({
@@ -230,26 +174,8 @@ class DokumenService {
         return rows.map(serializeDocumentRecord);
     }
 
-    async listRekognisi({ actor, filters = {} }) {
-        const role = normalizeRole(actor?.role);
-        const rows = await dokumenRepository.listRekognisi({
-            role,
-            actorNim: actor?.nim,
-            actorNip: actor?.nip,
-            nim: filters.nim
-        });
-        return rows.map(serializeDocumentRecord);
-    }
-
     async prepareFileStreamPayload({ record, actor, requestedMode }) {
-        try {
-            await this.ensureAuthorizedToReadNim({ actor, targetNim: record.nim });
-        } catch (err) {
-            // Dosen penilai rekognisi boleh membuka dokumen yang ditugaskan walau bukan pembimbing/penguji
-            const bolehMenilai = record.id_rekognisi && normalizeRole(actor?.role) === 'Admin'
-                && await jadwalRekognisiService.isPenilai({ nip: actor?.nip, idRekognisi: record.id_rekognisi });
-            if (!bolehMenilai) throw err;
-        }
+        await this.ensureAuthorizedToReadNim({ actor, targetNim: record.nim });
 
         const absolutePath = resolveSafeStoredPath(record.lokasi_file);
         let stat;
@@ -280,14 +206,6 @@ class DokumenService {
         const record = await dokumenRepository.findDokumenPendaftaranById(idDokumen, jenisSidang);
         if (!record) {
             throw new AppError('Dokumen pendaftaran tidak ditemukan', 404, 'ERR-DAT-01');
-        }
-        return await this.prepareFileStreamPayload({ record, actor, requestedMode: mode });
-    }
-
-    async getRekognisiFile({ idRekognisi, actor, mode }) {
-        const record = await dokumenRepository.findRekognisiById(idRekognisi);
-        if (!record) {
-            throw new AppError('Dokumen rekognisi tidak ditemukan', 404, 'ERR-DAT-01');
         }
         return await this.prepareFileStreamPayload({ record, actor, requestedMode: mode });
     }
@@ -325,40 +243,6 @@ class DokumenService {
         return {
             id_dokumen: idDokumen,
             jenis_sidang: result.record.jenis_sidang,
-            nama_file: result.record.nama_file,
-            physical_deleted: result.physicalDeleted
-        };
-    }
-
-    async deleteRekognisi({ idRekognisi, actor, ip = '127.0.0.1' }) {
-        const actorRole = normalizeRole(actor?.role);
-        if (actorRole !== 'SuperAdmin' && actorRole !== 'User') {
-            throw new AppError('Anda tidak memiliki izin untuk menghapus dokumen rekognisi', 403, 'ERR-AUTH-03');
-        }
-
-        const result = await dokumenRepository.deleteRekognisiAtomic({
-            idRekognisi,
-            actorRole,
-            actorNim: actor?.nim
-        });
-
-        if (result.outcome === 'NOT_FOUND') {
-            throw new AppError('Dokumen rekognisi tidak ditemukan', 404, 'ERR-DAT-01');
-        }
-        if (result.outcome === 'FORBIDDEN') {
-            throw new AppError('Anda tidak memiliki izin menghapus dokumen milik mahasiswa lain', 403, 'ERR-AUTH-03');
-        }
-
-        await authRepository.logAudit(actor?.email || actor?.nim || 'system', 'DOKUMEN_REKOGNISI_DELETED', ip, {
-            id_rekognisi: idRekognisi,
-            nim: result.record.nim,
-            nama_file: result.record.nama_file,
-            lokasi_file: result.record.lokasi_file,
-            physical_deleted: result.physicalDeleted
-        });
-
-        return {
-            id_rekognisi: idRekognisi,
             nama_file: result.record.nama_file,
             physical_deleted: result.physicalDeleted
         };
@@ -406,48 +290,6 @@ class DokumenService {
         });
 
         return payload;
-    }
-
-    /**
-     * Memperbarui status Rekognisi ('approve' atau 'reject') oleh SuperAdmin.
-     * Jika di-approve, otomatis update Status_Sidang ke "Lulus Sidang Akhir".
-     */
-    async updateRekognisiStatus({ idRekognisi, status, actor, ip = '127.0.0.1' }) {
-        if (status === 'approve') {
-            await jadwalRekognisiService.pastikanSudahDinilai(idRekognisi);
-        }
-
-        const result = await dokumenRepository.updateRekognisiStatus({ idRekognisi, status });
-
-        if (result.outcome === 'NOT_FOUND') {
-            throw new AppError('Data dokumen rekognisi tidak ditemukan', 404, 'ERR-DAT-01');
-        }
-
-        if (result.outcome === 'ALREADY_REVIEWED') {
-            throw new AppError(
-                result.message || 'Dokumen ini sudah direview. Status hanya bisa diubah setelah mahasiswa mengupload ulang dokumen.',
-                409,
-                'ERR-DOC-ALREADY-REVIEWED'
-            );
-        }
-
-        const auditPayload = {
-            id_rekognisi: idRekognisi,
-            nim: result.record.nim,
-            nama_file: result.record.nama_file,
-            previous_status: result.previousStatus,
-            status
-        };
-        
-        // Jika approve, tambahkan info status sidang ke audit log
-        if (status === 'approve') {
-            auditPayload.auto_updated_status_sidang = 'Lulus Sidang Akhir';
-            auditPayload.note = 'Status Sidang otomatis diupdate ke "Lulus Sidang Akhir" karena rekognisi di-approve';
-        }
-
-        await authRepository.logAudit(actor?.email || 'system', 'REKOGNISI_STATUS_UPDATED', ip, auditPayload);
-
-        return result.record;
     }
 }
 

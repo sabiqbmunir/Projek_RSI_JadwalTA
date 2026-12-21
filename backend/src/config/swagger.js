@@ -503,10 +503,10 @@ const swaggerSpec = {
         '/api/v1/jadwal': {
             get: {
                 tags: ['Penjadwalan Otomatis'],
-                summary: 'Ambil daftar jadwal Sempro / Sidang TA tersimpan di database',
+                summary: 'Ambil daftar jadwal Sempro / Sidang TA / SidangTA_Rekognisi tersimpan di database',
                 security: [{ bearerAuth: [] }],
                 parameters: [
-                    { name: 'jenis_sidang', in: 'query', schema: { type: 'string', enum: ['Sempro', 'Sidang TA'] } },
+                    { name: 'jenis_sidang', in: 'query', schema: { type: 'string', enum: ['Sempro', 'Semhas', 'Sidang TA', 'SidangTA_Rekognisi'] } },
                     { name: 'mine', in: 'query', schema: { type: 'boolean' }, description: 'Filter jadwal milik akun login saja' }
                 ],
                 responses: {
@@ -567,7 +567,7 @@ const swaggerSpec = {
                 summary: 'Daftar dokumen pendaftaran mahasiswa (disaring otomatis sesuai peran)',
                 security: [{ bearerAuth: [] }],
                 parameters: [
-                    { name: 'jenis_sidang', in: 'query', schema: { type: 'string', enum: ['Sempro', 'Sidang TA'] } },
+                    { name: 'jenis_sidang', in: 'query', schema: { type: 'string', enum: ['Sempro', 'Semhas', 'Sidang TA', 'SidangTA_Rekognisi'] } },
                     { name: 'jenis_dokumen', in: 'query', schema: { type: 'string' } },
                     { name: 'nim', in: 'query', schema: { type: 'string' }, description: 'Opsional untuk SuperAdmin / Dosen' }
                 ],
@@ -588,7 +588,7 @@ const swaggerSpec = {
                                 required: ['file', 'jenis_sidang', 'jenis_dokumen'],
                                 properties: {
                                     file: { type: 'string', format: 'binary' },
-                                    jenis_sidang: { type: 'string', enum: ['Sempro', 'Sidang TA'], example: 'Sempro' },
+                                    jenis_sidang: { type: 'string', enum: ['Sempro', 'Semhas', 'Sidang TA', 'SidangTA_Rekognisi'], example: 'Sempro' },
                                     jenis_dokumen: { type: 'string', example: 'Berkas Pendaftaran' }
                                 }
                             }
@@ -612,8 +612,8 @@ const swaggerSpec = {
                         name: 'jenis_sidang',
                         in: 'query',
                         required: true,
-                        schema: { type: 'string', enum: ['Sempro', 'Sidang TA'] },
-                        description: 'Menentukan tabel target (Dokumen_Pendaftaran_Sempro atau Dokumen_Pendaftaran_SidangTA)'
+                        schema: { type: 'string', enum: ['Sempro', 'Semhas', 'Sidang TA', 'SidangTA_Rekognisi'] },
+                        description: 'Menentukan tabel target (Dokumen_Pendaftaran_Sempro, Dokumen_Pendaftaran_Semhas, Dokumen_Pendaftaran_SidangTA, atau Dokumen_Pendaftaran_SidangTA_Rekognisi)'
                     },
                     { name: 'mode', in: 'query', schema: { type: 'string', enum: ['inline', 'download'] } }
                 ],
@@ -636,8 +636,8 @@ const swaggerSpec = {
                         name: 'jenis_sidang',
                         in: 'query',
                         required: true,
-                        schema: { type: 'string', enum: ['Sempro', 'Sidang TA'] },
-                        description: 'Menentukan tabel target (Dokumen_Pendaftaran_Sempro atau Dokumen_Pendaftaran_SidangTA)'
+                        schema: { type: 'string', enum: ['Sempro', 'Semhas', 'Sidang TA', 'SidangTA_Rekognisi'] },
+                        description: 'Menentukan tabel target (Dokumen_Pendaftaran_*)'
                     }
                 ],
                 responses: {
@@ -651,7 +651,7 @@ const swaggerSpec = {
         '/api/v1/dokumen/pendaftaran/{id}/status': {
             patch: {
                 tags: ['Dokumen Mahasiswa & Rekognisi'],
-                summary: 'Approve atau Reject status dokumen pendaftaran & sinkronkan status berkas induk (Sempro / Sidang TA) (khusus SuperAdmin)',
+                summary: 'Approve atau Reject status dokumen pendaftaran & sinkronkan status berkas induk (khusus SuperAdmin)',
                 security: [{ bearerAuth: [] }],
                 parameters: [
                     { name: 'id', in: 'path', required: true, schema: { type: 'integer' }, description: 'ID dokumen (id_dokumen pada tabel jenis sidang terkait)' },
@@ -659,7 +659,7 @@ const swaggerSpec = {
                         name: 'jenis_sidang',
                         in: 'query',
                         required: false,
-                        schema: { type: 'string', enum: ['Sempro', 'Sidang TA'] },
+                        schema: { type: 'string', enum: ['Sempro', 'Semhas', 'Sidang TA', 'SidangTA_Rekognisi'] },
                         description: 'Wajib dikirim via query atau body (jenis_sidang)'
                     }
                 ],
@@ -672,200 +672,17 @@ const swaggerSpec = {
                                 required: ['status'],
                                 properties: {
                                     status: { type: 'string', enum: ['approve', 'reject'], example: 'approve' },
-                                    jenis_sidang: { type: 'string', enum: ['Sempro', 'Sidang TA'], example: 'Sempro' }
+                                    jenis_sidang: { type: 'string', enum: ['Sempro', 'Semhas', 'Sidang TA', 'SidangTA_Rekognisi'], example: 'Sempro' }
                                 }
                             }
                         }
                     }
                 },
                 responses: {
-                    200: { description: 'Status dokumen & status berkas induk (Berkas_Pendaftaran_Sempro / Berkas_Pendaftaran_SidangTA) berhasil diperbarui' },
+                    200: { description: 'Status dokumen & status berkas induk berhasil diperbarui' },
                     400: { description: 'Parameter jenis_sidang kosong, tidak valid, atau bentrok antara body & query' },
                     403: { description: 'Hanya dapat diakses oleh SuperAdmin' },
                     404: { description: 'Dokumen pendaftaran tidak ditemukan' },
-                    422: { description: 'Nilai status tidak valid' }
-                }
-            }
-        },
-        '/api/v1/jadwal-rekognisi': {
-            get: {
-                tags: ['Dokumen Mahasiswa & Rekognisi'],
-                summary: 'Daftar jadwal rekognisi (admin: semua; dosen: tugasnya; mahasiswa: dokumennya)',
-                security: [{ bearerAuth: [] }],
-                responses: { 200: { description: 'Daftar jadwal rekognisi berhasil diambil' } }
-            },
-            post: {
-                tags: ['Dokumen Mahasiswa & Rekognisi'],
-                summary: 'Tugaskan dosen penilai beserta tanggal mulai dan deadline (khusus SuperAdmin)',
-                security: [{ bearerAuth: [] }],
-                requestBody: {
-                    required: true,
-                    content: {
-                        'application/json': {
-                            schema: {
-                                type: 'object',
-                                required: ['id_rekognisi', 'nip', 'tanggal_mulai', 'deadline'],
-                                properties: {
-                                    id_rekognisi: { type: 'integer', example: 1 },
-                                    nip: { type: 'string' },
-                                    tanggal_mulai: { type: 'string', format: 'date' },
-                                    deadline: { type: 'string', format: 'date' }
-                                }
-                            }
-                        }
-                    }
-                },
-                responses: {
-                    201: { description: 'Dosen penilai berhasil ditugaskan' },
-                    409: { description: 'Dokumen sudah dijadwalkan atau sudah diputuskan' },
-                    422: { description: 'Data tidak valid' }
-                }
-            }
-        },
-        '/api/v1/jadwal-rekognisi/{id}': {
-            put: {
-                tags: ['Dokumen Mahasiswa & Rekognisi'],
-                summary: 'Ubah dosen penilai, tanggal mulai, atau deadline (khusus SuperAdmin)',
-                security: [{ bearerAuth: [] }],
-                parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
-                requestBody: {
-                    required: true,
-                    content: {
-                        'application/json': {
-                            schema: {
-                                type: 'object',
-                                required: ['nip', 'tanggal_mulai', 'deadline'],
-                                properties: {
-                                    nip: { type: 'string' },
-                                    tanggal_mulai: { type: 'string', format: 'date' },
-                                    deadline: { type: 'string', format: 'date' }
-                                }
-                            }
-                        }
-                    }
-                },
-                responses: {
-                    200: { description: 'Jadwal rekognisi berhasil diperbarui' },
-                    409: { description: 'Sudah dinilai dosen atau sudah diputuskan' }
-                }
-            },
-            delete: {
-                tags: ['Dokumen Mahasiswa & Rekognisi'],
-                summary: 'Hapus jadwal yang belum dinilai (khusus SuperAdmin)',
-                security: [{ bearerAuth: [] }],
-                parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
-                responses: { 200: { description: 'Jadwal rekognisi berhasil dihapus' } }
-            }
-        },
-        '/api/v1/jadwal-rekognisi/{id}/penilaian': {
-            patch: {
-                tags: ['Dokumen Mahasiswa & Rekognisi'],
-                summary: 'Isi hasil penilaian rekognisi (khusus dosen yang ditugaskan)',
-                security: [{ bearerAuth: [] }],
-                parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
-                requestBody: {
-                    required: true,
-                    content: {
-                        'application/json': {
-                            schema: {
-                                type: 'object',
-                                required: ['hasil'],
-                                properties: {
-                                    hasil: { type: 'string', enum: ['Layak', 'Tidak Layak'] },
-                                    catatan: { type: 'string', description: 'Wajib bila Tidak Layak' }
-                                }
-                            }
-                        }
-                    }
-                },
-                responses: {
-                    200: { description: 'Penilaian berhasil disimpan' },
-                    404: { description: 'Jadwal tidak ada atau bukan tugas dosen ini' }
-                }
-            }
-        },
-        '/api/v1/dokumen/rekognisi': {
-            get: {
-                tags: ['Dokumen Mahasiswa & Rekognisi'],
-                summary: 'Daftar dokumen rekognisi mahasiswa',
-                security: [{ bearerAuth: [] }],
-                parameters: [{ name: 'nim', in: 'query', schema: { type: 'string' } }],
-                responses: {
-                    200: { description: 'Daftar dokumen rekognisi berhasil diambil' }
-                }
-            },
-            post: {
-                tags: ['Dokumen Mahasiswa & Rekognisi'],
-                summary: 'Upload dokumen rekognisi (PDF/DOC/DOCX) ke uploads/dokumen_rekognisi/',
-                security: [{ bearerAuth: [] }],
-                requestBody: {
-                    required: true,
-                    content: {
-                        'multipart/form-data': {
-                            schema: {
-                                type: 'object',
-                                required: ['file'],
-                                properties: {
-                                    file: { type: 'string', format: 'binary' }
-                                }
-                            }
-                        }
-                    }
-                },
-                responses: {
-                    201: { description: 'Dokumen rekognisi berhasil diunggah' }
-                }
-            }
-        },
-        '/api/v1/dokumen/rekognisi/{id}/file': {
-            get: {
-                tags: ['Dokumen Mahasiswa & Rekognisi'],
-                summary: 'Preview inline (PDF) atau download (PDF/DOC/DOCX) dokumen rekognisi',
-                security: [{ bearerAuth: [] }],
-                parameters: [
-                    { name: 'id', in: 'path', required: true, schema: { type: 'integer' } },
-                    { name: 'mode', in: 'query', schema: { type: 'string', enum: ['inline', 'download'] } }
-                ],
-                responses: {
-                    200: { description: 'Stream file dokumen rekognisi' }
-                }
-            }
-        },
-        '/api/v1/dokumen/rekognisi/{id}': {
-            delete: {
-                tags: ['Dokumen Mahasiswa & Rekognisi'],
-                summary: 'Hapus dokumen rekognisi beserta file fisik di server',
-                security: [{ bearerAuth: [] }],
-                parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
-                responses: {
-                    200: { description: 'Dokumen rekognisi berhasil dihapus' }
-                }
-            }
-        },
-        '/api/v1/dokumen/rekognisi/{id}/status': {
-            patch: {
-                tags: ['Dokumen Mahasiswa & Rekognisi'],
-                summary: 'Approve atau Reject status dokumen Rekognisi (khusus SuperAdmin)',
-                security: [{ bearerAuth: [] }],
-                parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' }, description: 'ID Rekognisi' }],
-                requestBody: {
-                    required: true,
-                    content: {
-                        'application/json': {
-                            schema: {
-                                type: 'object',
-                                required: ['status'],
-                                properties: {
-                                    status: { type: 'string', enum: ['approve', 'reject'], example: 'approve' }
-                                }
-                            }
-                        }
-                    }
-                },
-                responses: {
-                    200: { description: 'Status rekognisi berhasil diperbarui' },
-                    403: { description: 'Hanya dapat diakses oleh SuperAdmin' },
-                    404: { description: 'Dokumen rekognisi tidak ditemukan' },
                     422: { description: 'Nilai status tidak valid' }
                 }
             }
@@ -876,14 +693,14 @@ const swaggerSpec = {
                 summary: 'Daftar rekap nilai mahasiswa per tahap dengan slicer & pagination (SuperAdmin)',
                 security: [{ bearerAuth: [] }],
                 parameters: [
-                    { name: 'jenis_sidang', in: 'query', schema: { type: 'string', enum: ['Sempro', 'Sidang TA'], default: 'Sempro' } },
+                    { name: 'jenis_sidang', in: 'query', schema: { type: 'string', enum: ['Sempro', 'Semhas', 'Sidang TA', 'SidangTA_Rekognisi'], default: 'Sempro' } },
                     { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
                     { name: 'per_page', in: 'query', schema: { type: 'integer', default: 10 } },
                     { name: 'q', in: 'query', schema: { type: 'string' }, description: 'Cari nama atau NIM mahasiswa' },
                     { name: 'status', in: 'query', schema: { type: 'string' }, description: 'Filter Status_Sidang (pisah koma)' },
                     { name: 'prodi', in: 'query', schema: { type: 'string' }, description: 'Filter program studi (pisah koma)' },
                     { name: 'angkatan', in: 'query', schema: { type: 'string' }, description: 'Filter tahun masuk (pisah koma)' },
-                    { name: 'status_berkas', in: 'query', schema: { type: 'string' }, description: 'Filter Berkas_Pendaftaran_Sempro / Berkas_Pendaftaran_SidangTA: approve, reject, belum_upload' },
+                    { name: 'status_berkas', in: 'query', schema: { type: 'string' }, description: 'Filter Berkas_Pendaftaran_*: approve, reject, belum_upload' },
                     { name: 'dosen', in: 'query', schema: { type: 'string' }, description: 'Filter berdasarkan NIP pembimbing/penguji' }
                 ],
                 responses: {
@@ -906,7 +723,7 @@ const swaggerSpec = {
                                 type: 'object',
                                 required: ['jenis_sidang', 'keputusan'],
                                 properties: {
-                                    jenis_sidang: { type: 'string', enum: ['Sempro', 'Sidang TA'], example: 'Sempro' },
+                                    jenis_sidang: { type: 'string', enum: ['Sempro', 'Semhas', 'Sidang TA', 'SidangTA_Rekognisi'], example: 'Sempro' },
                                     keputusan: { type: 'string', enum: ['lulus', 'tidak_lulus'], example: 'lulus' }
                                 }
                             }

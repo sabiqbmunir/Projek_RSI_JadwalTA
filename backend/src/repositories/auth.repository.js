@@ -133,7 +133,7 @@ class AuthRepository {
     }
 
     /**
-     * Mengambil status Sempro, Semhas, Sidang TA, dan status aktif saat ini untuk satu mahasiswa.
+     * Mengambil status Sempro, Semhas, Sidang TA (Reguler), SidangTA_Rekognisi, dan status aktif saat ini untuk satu mahasiswa.
      */
     async getMahasiswaSidangStatus(nim) {
         const pool = await getPool();
@@ -150,8 +150,11 @@ class AuthRepository {
                 (SELECT TOP 1 [status] FROM dbo.Berkas_Pendaftaran_Semhas WHERE nim = @nim ORDER BY id_berkas ASC) AS bp_semhas,
                 (SELECT TOP 1 [status] FROM dbo.Status_Sidang WHERE nim = @nim AND jenis_sidang = N'Sidang TA') AS ss_sidang,
                 (SELECT TOP 1 tanggal_diperbarui FROM dbo.Status_Sidang WHERE nim = @nim AND jenis_sidang = N'Sidang TA') AS tgl_sidang,
+                (SELECT TOP 1 [status] FROM dbo.Status_Sidang WHERE nim = @nim AND jenis_sidang = N'SidangTA_Rekognisi') AS ss_sidang_rekognisi,
+                (SELECT TOP 1 tanggal_diperbarui FROM dbo.Status_Sidang WHERE nim = @nim AND jenis_sidang = N'SidangTA_Rekognisi') AS tgl_sidang_rekognisi,
                 (SELECT TOP 1 [status] FROM dbo.Berkas_Pendaftaran_Sempro WHERE nim = @nim ORDER BY id_berkas ASC) AS bp_sempro,
-                (SELECT TOP 1 [status] FROM dbo.Berkas_Pendaftaran_SidangTA WHERE nim = @nim ORDER BY id_berkas ASC) AS bp_sidang
+                (SELECT TOP 1 [status] FROM dbo.Berkas_Pendaftaran_SidangTA WHERE nim = @nim ORDER BY id_berkas ASC) AS bp_sidang,
+                (SELECT TOP 1 [status] FROM dbo.Berkas_Pendaftaran_SidangTA_Rekognisi WHERE nim = @nim ORDER BY id_berkas ASC) AS bp_sidang_rekognisi
         `);
 
         const row = res.recordset[0] || {};
@@ -182,21 +185,38 @@ class AuthRepository {
             ? 'Sedang Mengikuti Sidang Akhir'
             : 'Belum Mengikuti Sidang';
 
+        const ssSidangRekognisi = norm(row.ss_sidang_rekognisi);
+        const bpSidangRekognisi = norm(row.bp_sidang_rekognisi).toLowerCase();
+        const statusSidangTARekognisi = isFinal(ssSidangRekognisi)
+            ? ssSidangRekognisi
+            : bpSidangRekognisi === 'approve'
+            ? 'Sedang Mengikuti Sidang Akhir Rekognisi'
+            : 'Belum Mengikuti Sidang';
+
         const BELUM = 'Belum Mengikuti Sidang';
         const statusSekarang =
-            statusSidangTA !== BELUM ? statusSidangTA : statusSemhas !== BELUM ? statusSemhas : statusSempro;
+            statusSidangTARekognisi !== BELUM
+                ? statusSidangTARekognisi
+                : statusSidangTA !== BELUM
+                ? statusSidangTA
+                : statusSemhas !== BELUM
+                ? statusSemhas
+                : statusSempro;
 
         return {
             status_sempro: statusSempro,
             status_semhas: statusSemhas,
             status_sidang_ta: statusSidangTA,
+            status_sidang_ta_rekognisi: statusSidangTARekognisi,
             status_sekarang: statusSekarang,
             status_berkas_sempro: row.bp_sempro || null,
             status_berkas_semhas: row.bp_semhas || null,
             status_berkas_sidang_ta: row.bp_sidang || null,
+            status_berkas_sidang_ta_rekognisi: row.bp_sidang_rekognisi || null,
             status_sempro_diperbarui: row.tgl_sempro || null,
             status_semhas_diperbarui: row.tgl_semhas || null,
-            status_sidang_ta_diperbarui: row.tgl_sidang || null
+            status_sidang_ta_diperbarui: row.tgl_sidang || null,
+            status_sidang_ta_rekognisi_diperbarui: row.tgl_sidang_rekognisi || null
         };
     }
 

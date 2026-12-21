@@ -14,7 +14,6 @@ const syncRoutes = require('./sync.routes');
 const templateRoutes = require('./template.routes');
 const topikSkripsiRoutes = require('./topikSkripsi.routes');
 const sesiRoutes = require('./sesi.routes');
-const jadwalRekognisiRoutes = require('./jadwalRekognisi.routes');
 const perubahanJadwalRoutes = require('./perubahanJadwal.routes');
 const pemakaianRuanganRoutes = require('./pemakaianRuangan.routes');
 
@@ -31,7 +30,6 @@ router.use('/sync', syncRoutes);
 router.use('/templates', templateRoutes);
 router.use('/topik-skripsi', topikSkripsiRoutes);
 router.use('/sesi', sesiRoutes);
-router.use('/jadwal-rekognisi', jadwalRekognisiRoutes);
 router.use('/perubahan-jadwal', perubahanJadwalRoutes);
 router.use('/pemakaian-ruangan', pemakaianRuanganRoutes);
 router.use('/', userRoutes);

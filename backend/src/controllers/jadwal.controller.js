@@ -30,7 +30,7 @@ async function generate(req, res, next) {
   try {
     const data = await service.generate({ tanggalMulai: req.body.tanggalMulai });
     const msg = data.total_dijadwalkan + data.total_gagal === 0
-      ? 'Tidak ada mahasiswa yang memenuhi syarat Sempro, Semhas, maupun Sidang TA (cek status berkas pendaftaran dan Status Sidang).'
+      ? 'Tidak ada mahasiswa yang memenuhi syarat Sempro, Sidang TA, maupun SidangTA_Rekognisi (cek status berkas pendaftaran dan Status Sidang).'
       : `Preview selesai: ${data.total_dijadwalkan} terjadwal (${ringkasJenis(data.per_jenis)}), ${data.total_gagal} gagal. Belum disimpan.`;
     return successResponse(res, data, msg, 200);
   } catch (err) {
@@ -54,7 +54,7 @@ async function arsipkan(req, res, next) {
   try {
     const jenisSidang = req.body?.jenis_sidang || null;
     const data = await service.arsipkan({ jenisSidang, userEmail: req.user?.email || 'system', ip: ipOf(req) });
-    const label = jenisSidang ? `jadwal ${jenisSidang}` : 'jadwal (Sempro, Semhas, dan Sidang TA)';
+    const label = jenisSidang ? `jadwal ${jenisSidang}` : 'jadwal (Sempro, Sidang TA, dan SidangTA_Rekognisi)';
     let msg = data.diarsipkan > 0
       ? `${data.diarsipkan} ${label} dihapus dari tampilan. Data tetap tersimpan di database sebagai arsip.`
       : `Tidak ada ${label} yang bisa dihapus dari tampilan.`;

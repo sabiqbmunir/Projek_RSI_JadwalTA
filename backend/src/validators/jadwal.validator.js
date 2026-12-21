@@ -13,8 +13,8 @@ const tanggalValid = (label) => z
     return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
   }, { message: `${label} bukan tanggal yang valid` });
 
-const JENIS = ['Sempro', 'Semhas', 'Sidang TA'];
-const jenisSidang = z.enum(JENIS, { errorMap: () => ({ message: 'Jenis sidang harus Sempro, Semhas, atau Sidang TA' }) });
+const JENIS = ['Sempro', 'Semhas', 'Sidang TA', 'SidangTA_Rekognisi'];
+const jenisSidang = z.enum(JENIS, { errorMap: () => ({ message: 'Jenis sidang harus Sempro, Semhas, Sidang TA, atau SidangTA_Rekognisi' }) });
 
 // Preview: hanya tanggal mulai. Semua jenis sidang disusun sekaligus; Sabtu-Minggu tidak dijadwalkan.
 const generateJadwalSchema = z.object({
@@ -29,6 +29,7 @@ const simpanJadwalSchema = z.object({
     jenis_sidang: jenisSidang,
     tanggal: tanggalValid('Tanggal'),
     id_sesi: z.coerce.number().int().positive(),
+    id_sesi_selesai: z.coerce.number().int().positive().optional(),
     id_ruangan: z.coerce.number().int().positive(),
     dosen: z.array(z.string().trim().min(1).max(25)).min(3).max(4),
   }), { required_error: 'Jadwal wajib dikirim' })

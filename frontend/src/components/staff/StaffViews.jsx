@@ -5,14 +5,14 @@ import { DokumenListTable, PdfPreviewModal, useDocumentViewer } from "../Dokumen
 
 const JADWAL_LABEL = {
   jadwal_sempro: "Seminar Proposal",
-  jadwal_semhas: "Seminar Hasil",
   jadwal_sidang_akhir: "Sidang Akhir TA",
+  jadwal_sidang_akhir_rekognisi: "Sidang Akhir Rekognisi",
 };
 
 const JADWAL_JENIS_FILTER = {
   jadwal_sempro: "Sempro",
-  jadwal_semhas: "Semhas",
   jadwal_sidang_akhir: "Sidang TA",
+  jadwal_sidang_akhir_rekognisi: "SidangTA_Rekognisi",
 };
 
 function SectionHeader({ title, subtitle, right }) {
@@ -66,7 +66,7 @@ export function AdminJadwalView({
             {onHapusHasilGenerate && (
               <button
                 type="button"
-                onClick={() => onHapusHasilGenerate({ jenisSidang: null, title: "Sempro, Semhas, dan Sidang Akhir", rows: jadwalList })}
+                onClick={() => onHapusHasilGenerate({ jenisSidang: null, title: "Sempro, Sidang Akhir, dan Sidang Akhir Rekognisi", rows: jadwalList })}
                 disabled={jadwalLoading || jadwalList.length === 0}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-white px-3.5 py-2 text-xs font-semibold text-red-700 shadow-xs transition-colors hover:bg-red-50 disabled:opacity-50"
               >
@@ -403,7 +403,12 @@ export function AdminNilaiView({ onNotify, isRoleAdminTA = false, currentUser = 
   };
 
   const jenisSidang = filters.jenisSidang;
-  const tahapLabel = { Sempro: "Sempro", Semhas: "Semhas", "Sidang TA": "Sidang Akhir" }[jenisSidang] || jenisSidang;
+  const tahapLabel = {
+    Sempro: "Sempro",
+    Semhas: "Semhas",
+    "Sidang TA": "Sidang Akhir",
+    SidangTA_Rekognisi: "Sidang Akhir Rekognisi",
+  }[jenisSidang] || jenisSidang;
   const currentPage = meta?.current_page || 1;
   const lastPage = meta?.last_page || 1;
   const total = meta?.total ?? rows.length;
@@ -420,7 +425,11 @@ export function AdminNilaiView({ onNotify, isRoleAdminTA = false, currentUser = 
         title="Input Nilai Tugas Akhir"
         subtitle={
           scopeIsDiuji
-            ? "Daftar mahasiswa yang Anda uji berdasarkan tabel jadwal sidang. Isi nilai 0-100 lalu tekan Simpan."
+            ? jenisSidang === "Semhas"
+              ? "Daftar mahasiswa bimbingan Anda untuk Seminar Hasil (tanpa penjadwalan). Isi nilai 0-100 lalu tekan Simpan."
+              : "Daftar mahasiswa yang Anda uji berdasarkan tabel jadwal sidang. Isi nilai 0-100 lalu tekan Simpan."
+            : jenisSidang === "Semhas"
+            ? "Daftar seluruh mahasiswa yang mendaftar Semhas. Nilai hanya dapat diisi oleh pembimbing mahasiswa."
             : "Daftar seluruh mahasiswa yang sudah mendaftar sidang. Nilai hanya dapat diisi untuk mahasiswa yang Anda uji."
         }
         right={
@@ -446,6 +455,7 @@ export function AdminNilaiView({ onNotify, isRoleAdminTA = false, currentUser = 
             { value: "Sempro", label: "Nilai Sempro" },
             { value: "Semhas", label: "Nilai Semhas" },
             { value: "Sidang TA", label: "Nilai Sidang Akhir" },
+            { value: "SidangTA_Rekognisi", label: "Nilai Sidang Akhir Rekognisi" },
           ].map((tab) => (
             <button
               key={tab.value}
@@ -602,7 +612,9 @@ export function AdminNilaiView({ onNotify, isRoleAdminTA = false, currentUser = 
                     {hasActiveFilter
                       ? "Tidak ada mahasiswa yang cocok dengan pencarian / slicer."
                       : scopeIsDiuji
-                      ? `Belum ada mahasiswa ${tahapLabel} yang Anda uji pada tabel jadwal.`
+                      ? jenisSidang === "Semhas"
+                        ? "Belum ada mahasiswa Semhas bimbingan Anda yang berkasnya disetujui."
+                        : `Belum ada mahasiswa ${tahapLabel} yang Anda uji pada tabel jadwal.`
                       : `Belum ada mahasiswa yang terdaftar ${tahapLabel}.`}
                   </td>
                 </tr>
@@ -615,7 +627,9 @@ export function AdminNilaiView({ onNotify, isRoleAdminTA = false, currentUser = 
                   const lockReason = !hasNip
                     ? "Akun tidak terhubung ke NIP dosen"
                     : !row.is_penguji
-                    ? "Anda bukan penguji mahasiswa ini"
+                    ? jenisSidang === "Semhas"
+                      ? "Anda bukan pembimbing yang disetujui untuk mahasiswa ini"
+                      : "Anda bukan penguji mahasiswa ini"
                     : !row.can_edit
                     ? "Status sudah diputuskan, nilai dikunci"
                     : "";
@@ -639,7 +653,9 @@ export function AdminNilaiView({ onNotify, isRoleAdminTA = false, currentUser = 
                             </span>
                           </div>
                         ) : (
-                          <span className="text-slate-400">Belum dijadwalkan</span>
+                          <span className="text-slate-400">
+                            {jenisSidang === "Semhas" ? "Tanpa jadwal (berkas approve)" : "Belum dijadwalkan"}
+                          </span>
                         )}
                       </td>
                       <td className="px-4 py-4 text-center whitespace-nowrap">
@@ -1409,29 +1425,22 @@ function DocPager({ pager }) {
 }
 
 export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
-  const [activeTab, setActiveTab] = useState("pendaftaran");
   const [sidangFilter, setSidangFilter] = useState("all");
   const [docSearch, setDocSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [jenisBerkasFilter, setJenisBerkasFilter] = useState("all");
   const [pageSize, setPageSize] = useState(10);
   const [pendaftaranDocs, setPendaftaranDocs] = useState([]);
-  const [rekognisiDocs, setRekognisiDocs] = useState([]);
   const [loading, setLoading] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
   const [updatingStatusDokumenId, setUpdatingStatusDokumenId] = useState(null);
-  const [updatingStatusRekognisiId, setUpdatingStatusRekognisiId] = useState(null);
   const viewer = useDocumentViewer(onNotify);
 
   const loadAllDocuments = useCallback(async () => {
     setLoading(true);
     try {
-      const [pendRes, rekRes] = await Promise.all([
-        authApi.getDokumenPendaftaranList(),
-        authApi.getDokumenRekognisiList(),
-      ]);
+      const pendRes = await authApi.getDokumenPendaftaranList();
       if (Array.isArray(pendRes?.data)) setPendaftaranDocs(pendRes.data);
-      if (Array.isArray(rekRes?.data)) setRekognisiDocs(rekRes.data);
     } catch (err) {
       if (onNotify) onNotify(err?.message || "Gagal memuat dokumen mahasiswa.");
     } finally {
@@ -1445,7 +1454,6 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
 
   const getPendaftaranActionKey = (doc) =>
     `pendaftaran-${doc?.jenis_sidang || ""}-${doc?.id_dokumen ?? ""}`;
-  const getRekognisiActionKey = (doc) => `rekognisi--${doc?.id_rekognisi ?? ""}`;
 
   const handleDeletePendaftaran = async (doc) => {
     setDeletingId(getPendaftaranActionKey(doc));
@@ -1455,19 +1463,6 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
       if (onNotify) onNotify(res?.message || "Dokumen pendaftaran berhasil dihapus.");
     } catch (err) {
       if (onNotify) onNotify(err?.message || "Gagal menghapus dokumen pendaftaran.");
-    } finally {
-      setDeletingId(null);
-    }
-  };
-
-  const handleDeleteRekognisi = async (doc) => {
-    setDeletingId(getRekognisiActionKey(doc));
-    try {
-      const res = await authApi.deleteDokumenRekognisi(doc.id_rekognisi);
-      await loadAllDocuments();
-      if (onNotify) onNotify(res?.message || "Dokumen rekognisi berhasil dihapus.");
-    } catch (err) {
-      if (onNotify) onNotify(err?.message || "Gagal menghapus dokumen rekognisi.");
     } finally {
       setDeletingId(null);
     }
@@ -1496,16 +1491,6 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
     });
   };
 
-  const handleUpdateRekognisiStatus = async (doc, nextStatus) => {
-    if (!doc?.id_rekognisi || updatingStatusRekognisiId) return;
-    await runStatusUpdate({
-      setUpdating: setUpdatingStatusRekognisiId,
-      id: getRekognisiActionKey(doc),
-      apiCall: () => authApi.updateRekognisiStatus(doc.id_rekognisi, nextStatus),
-      fallbackMsg: `Status rekognisi ${doc.nim} diperbarui menjadi "${nextStatus}".`,
-    });
-  };
-
   const isTurnitinDoc = (doc) =>
     String(doc?.jenis_dokumen || "").toLowerCase().includes("turnitin");
   // Dokumen Semhas kini tersimpan di tabel tersendiri (jenis_sidang "Semhas"); label lama "(Semhas)" di tabel Sempro tetap dikenali.
@@ -1517,6 +1502,7 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
     if (filter === "semhas") return isSemhasDoc(doc);
     if (filter === "sempro") return doc?.jenis_sidang === "Sempro" && !isSemhasDoc(doc);
     if (filter === "sidang_ta") return doc?.jenis_sidang === "Sidang TA";
+    if (filter === "sidang_ta_rekognisi") return doc?.jenis_sidang === "SidangTA_Rekognisi";
     return true;
   };
 
@@ -1537,6 +1523,11 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
       label: "Sidang TA",
       count: pendaftaranDocs.filter((d) => matchesSidangFilter(d, "sidang_ta")).length,
     },
+    {
+      id: "sidang_ta_rekognisi",
+      label: "SidangTA_Rekognisi",
+      count: pendaftaranDocs.filter((d) => matchesSidangFilter(d, "sidang_ta_rekognisi")).length,
+    },
   ];
 
   const searchTerm = docSearch.trim().toLowerCase();
@@ -1553,13 +1544,11 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
     sidangFilteredDocs.filter((d) => id === "all" || docStatusKey(d) === id).length;
   const berkasPendaftaranDocs = filteredPendaftaranDocs.filter((doc) => !isTurnitinDoc(doc));
   const berkasTurnitinDocs = filteredPendaftaranDocs.filter(isTurnitinDoc);
-  const filteredRekognisiDocs = rekognisiDocs.filter(matchesSlicer);
 
-  const slicerKey = `${activeTab}|${sidangFilter}|${statusFilter}|${searchTerm}|${jenisBerkasFilter}`;
+  const slicerKey = `${sidangFilter}|${statusFilter}|${searchTerm}|${jenisBerkasFilter}`;
   const pagerPendaftaran = usePagedList(berkasPendaftaranDocs, pageSize, slicerKey);
   const pagerTurnitin = usePagedList(berkasTurnitinDocs, pageSize, slicerKey);
   const pagerDosen = usePagedList(filteredPendaftaranDocs, pageSize, slicerKey);
-  const pagerRekognisi = usePagedList(filteredRekognisiDocs, pageSize, slicerKey);
   const hasSlicer = Boolean(searchTerm) || statusFilter !== "all" || jenisBerkasFilter !== "all";
   const emptyFiltered = hasSlicer ? "Tidak ada berkas yang cocok dengan filter." : null;
   const resetSlicer = () => {
@@ -1594,53 +1583,26 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex gap-1.5 rounded-xl bg-slate-200/60 p-1.5 shadow-inner">
-          <button
-            type="button"
-            onClick={() => setActiveTab("pendaftaran")}
-            className={`rounded-lg px-5 py-2 text-xs font-semibold transition-colors ${
-              activeTab === "pendaftaran"
-                ? "brand-gradient text-white shadow-xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            Dokumen Pendaftaran ({pendaftaranDocs.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("rekognisi")}
-            className={`rounded-lg px-5 py-2 text-xs font-semibold transition-colors ${
-              activeTab === "rekognisi"
-                ? "brand-gradient text-white shadow-xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            Dokumen Rekognisi ({rekognisiDocs.length})
-          </button>
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 shadow-xs">
+          <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <Filter size={13} className="text-brand-600" />
+            <span>Filter Kategori:</span>
+          </span>
+          {filterOptions.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setSidangFilter(opt.id)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                sidangFilter === opt.id
+                  ? "brand-gradient text-white shadow-xs"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              {opt.label} ({opt.count})
+            </button>
+          ))}
         </div>
-
-        {activeTab === "pendaftaran" && (
-          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 shadow-xs">
-            <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              <Filter size={13} className="text-brand-600" />
-              <span>Filter:</span>
-            </span>
-            {filterOptions.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setSidangFilter(opt.id)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  sidangFilter === opt.id
-                    ? "brand-gradient text-white shadow-xs"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                }`}
-              >
-                {opt.label} ({opt.count})
-              </button>
-            ))}
-          </div>
-        )}
       </div>
 
       {/* Slicer: cari, status, jenis berkas, jumlah baris */}
@@ -1693,14 +1655,13 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
             <div className="flex flex-wrap gap-1.5">
               {DOC_STATUS_OPTIONS.map((opt) => (
                 <button key={opt.id} type="button" onClick={() => setStatusFilter(opt.id)} className={chipCls(statusFilter === opt.id)}>
-                  {opt.label}
-                  {activeTab === "pendaftaran" && ` (${statusCount(opt.id)})`}
+                  {opt.label} ({statusCount(opt.id)})
                 </button>
               ))}
             </div>
           </div>
 
-          {activeTab === "pendaftaran" && isRoleAdminTA && (
+          {isRoleAdminTA && (
             <div>
               <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">Jenis Berkas</p>
               <div className="flex flex-wrap gap-1.5">
@@ -1719,13 +1680,12 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
         </div>
       </section>
 
-      {activeTab === "pendaftaran" ? (
-        isRoleAdminTA ? (
-          <div className="space-y-6">
-            {jenisBerkasFilter !== "turnitin" && (
+      {isRoleAdminTA ? (
+        <div className="space-y-6">
+          {jenisBerkasFilter !== "turnitin" && (
             <DokumenListTable
               title={`File Berkas Pendaftaran (${berkasPendaftaranDocs.length})`}
-              subtitle="Daftar dokumen pendaftaran sidang mahasiswa. File PDF dapat langsung dilihat (Lihat); DOC/DOCX dan PDF dapat diunduh melalui server."
+              subtitle="Daftar dokumen pendaftaran sidang (Sempro, Semhas, Sidang TA, dan SidangTA_Rekognisi). File PDF dapat langsung dilihat (Lihat); DOC/DOCX dan PDF dapat diunduh melalui server."
               documents={pagerPendaftaran.items}
               footer={<DocPager pager={pagerPendaftaran} />}
               emptyText={emptyFiltered}
@@ -1740,9 +1700,9 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
               onDelete={handleDeletePendaftaran}
               deletingId={deletingId}
             />
-            )}
+          )}
 
-            {jenisBerkasFilter !== "pendaftaran" && (
+          {jenisBerkasFilter !== "pendaftaran" && (
             <DokumenListTable
               title={`File Berkas Turnitin (${berkasTurnitinDocs.length})`}
               subtitle="Daftar dokumen pengecekan Turnitin / persyaratan mahasiswa. File PDF dapat langsung dilihat (Lihat); DOC/DOCX dan PDF dapat diunduh melalui server."
@@ -1760,40 +1720,21 @@ export function StaffDokumenView({ isRoleAdminTA = false, onNotify }) {
               onDelete={handleDeletePendaftaran}
               deletingId={deletingId}
             />
-            )}
-          </div>
-        ) : (
-          <DokumenListTable
-            title={`Dokumen Pendaftaran Sidang (${filteredPendaftaranDocs.length})`}
-            subtitle="File PDF dapat langsung dilihat (Lihat); DOC/DOCX dan PDF dapat diunduh melalui server."
-            documents={pagerDosen.items}
-            footer={<DocPager pager={pagerDosen} />}
-            emptyText={emptyFiltered}
-            loading={loading}
-            kind="pendaftaran"
-            showStudent
-            showSidangMeta
-            showStatus
-            viewer={viewer}
-            deletingId={deletingId}
-          />
-        )
+          )}
+        </div>
       ) : (
         <DokumenListTable
-          title={`Dokumen Rekognisi Prestasi / Publikasi (${filteredRekognisiDocs.length})`}
+          title={`Dokumen Pendaftaran Sidang (${filteredPendaftaranDocs.length})`}
           subtitle="File PDF dapat langsung dilihat (Lihat); DOC/DOCX dan PDF dapat diunduh melalui server."
-          documents={pagerRekognisi.items}
-          footer={<DocPager pager={pagerRekognisi} />}
+          documents={pagerDosen.items}
+          footer={<DocPager pager={pagerDosen} />}
           emptyText={emptyFiltered}
           loading={loading}
-          kind="rekognisi"
+          kind="pendaftaran"
           showStudent
-          showSidangMeta={false}
+          showSidangMeta
           showStatus
-          onUpdateStatus={isRoleAdminTA ? handleUpdateRekognisiStatus : undefined}
-          updatingStatusId={updatingStatusRekognisiId}
           viewer={viewer}
-          onDelete={isRoleAdminTA ? handleDeleteRekognisi : undefined}
           deletingId={deletingId}
         />
       )}
@@ -1906,10 +1847,12 @@ export function AdminRekapNilaiView({ onNotify }) {
   };
 
   const jenisSidang = filters.jenisSidang;
-  // Sempro & Semhas: 3 dosen (1 pembimbing + 2 penguji); Sidang TA: 4 dosen
+  // Sempro: 3 dosen (1 pembimbing + 2 penguji); Semhas: 2 pembimbing; Sidang TA / Rekognisi: 4 dosen
   const dosenHeaders =
-    jenisSidang === "Sidang TA"
+    jenisSidang === "Sidang TA" || jenisSidang === "SidangTA_Rekognisi"
       ? ["Dosen 1", "Dosen 2", "Dosen 3", "Dosen 4"]
+      : jenisSidang === "Semhas"
+      ? ["Pembimbing 1", "Pembimbing 2"]
       : ["Dosen 1", "Dosen 2", "Dosen 3"];
   const totalCols = 3 + dosenHeaders.length;
 
@@ -1979,8 +1922,8 @@ export function AdminRekapNilaiView({ onNotify }) {
         }
       />
 
-      {/* Pilihan Tahap Sidang (Sempro / Sidang Akhir) */}
-      <div className="inline-flex gap-1.5 rounded-xl bg-slate-200/60 p-1.5 shadow-inner">
+      {/* Pilihan Tahap Sidang */}
+      <div className="inline-flex flex-wrap gap-1.5 rounded-xl bg-slate-200/60 p-1.5 shadow-inner">
         <button
           type="button"
           onClick={() =>
@@ -2019,6 +1962,19 @@ export function AdminRekapNilaiView({ onNotify }) {
           }`}
         >
           Nilai Sidang Akhir
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            updateFilter({ jenisSidang: "SidangTA_Rekognisi", status: [], page: 1 })
+          }
+          className={`rounded-lg px-5 py-2 text-xs font-semibold transition-colors ${
+            jenisSidang === "SidangTA_Rekognisi"
+              ? "brand-gradient text-white shadow-xs"
+              : "text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          Nilai Sidang Akhir Rekognisi
         </button>
       </div>
 
@@ -2341,6 +2297,8 @@ export function AdminRekapNilaiView({ onNotify }) {
                                   ? "Tetapkan Lulus Sidang Sempro"
                                   : jenisSidang === "Semhas"
                                   ? "Tetapkan Lulus Semhas"
+                                  : jenisSidang === "SidangTA_Rekognisi"
+                                  ? "Tetapkan Lulus Sidang Akhir Rekognisi"
                                   : "Tetapkan Lulus Sidang Akhir"
                               }
                               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
@@ -2361,6 +2319,8 @@ export function AdminRekapNilaiView({ onNotify }) {
                                   ? "Tetapkan Tidak Lulus Sidang Sempro"
                                   : jenisSidang === "Semhas"
                                   ? "Tetapkan Tidak Lulus Semhas"
+                                  : jenisSidang === "SidangTA_Rekognisi"
+                                  ? "Tetapkan Tidak Lulus Sidang Akhir Rekognisi"
                                   : "Tetapkan Tidak Lulus Sidang Akhir"
                               }
                               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
